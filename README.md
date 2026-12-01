@@ -4,44 +4,41 @@
 [![Stage 2: cached-feature study](https://img.shields.io/badge/Stage_2-cached--feature_study-287c70?style=flat-square)](#controlled-bofl-results)
 [![License: MIT](https://img.shields.io/badge/Code_license-MIT-64748b?style=flat-square)](LICENSE)
 
-**A two-stage engineering-to-verification project for local photo galleries.**
-
-GalleryFL combines an Android photo gallery and Python coordinator with a separate, controlled Python study of federated low-rank updates. Research informs the design; the recorded experiments show both what works and where it falls short.
-
-## From mobile prototype to controlled verification
-
-I built the Android application to browse photos locally, suggest broad categories and learn from user corrections without uploading the photos. In earlier informal trials on my phone and friends' phones, connections, local rounds and dashboard updates worked. Categorization was weak, however, and I could not rigorously tell whether global aggregation was improving utility or silently degrading it under fixed noise settings and phone drop-offs. Those trials were functional observations, not a measured convergence study.
-
-That gap motivated Stage 2: a Python harness with explicit low-rank factors, controlled client partitions, replayable delays and injected attacks. **The BOFL results below were computed on cached feature vectors, not on physical phones.** They are newly reproducible repository runs, not a reconstruction of earlier external experiments.
+GalleryFL is an on-device Android + Python federated-learning prototype for
+private photo organization (Stage 1).
+Its controlled Python benchmark audits low-rank adapter aggregation
+(`W0 + B @ A`), differential-privacy noise and Byzantine admission gating (Stage 2).
 
 ## Scope and architecture
 
-![Separate Stage 1 Android and Python coordinator path, and Stage 2 cached-feature BOFL benchmark path. No BOFL adapter is deployed to the phone.](docs/assets/architecture.svg)
-
-| | Stage 1: On-Device Android + Python Coordinator Prototype | Stage 2: Controlled Python BOFL Verification Harness |
+| | Stage 1: Android + coordinator | Stage 2: controlled BOFL benchmark |
 |---|---|---|
-| Execution | Kotlin/TFLite phone app; Python HTTP/WebSocket coordinator | Single-process Python discrete-event multi-client study |
-| Model | Frozen backbone; MLP head, locally trainable `w2/b2` | Explicit classifier `W0 + B @ A`, rank 4; not the Android MLP |
-| Data | On-device photos and corrections | Existing 4,952-row feature cache; deterministic row splits and non-IID partitions |
-| Coordination | Round/version admission, timeout and validation guards | Immediate unweighted baseline arrivals vs BOFL buffers and staleness weights |
-| Noise and filtering | Fixed clipping; optional Gaussian noise; schema/norm and aggregate-validation checks | Seeded Gaussian perturbations; adaptive clipping; lightweight cosine/norm/validation gate |
-| Evidence boundary | Informal earlier phone trials; current CPU/API/JVM checks | Internal cache experiment with attack labels for scoring; no phone or wireless-network benchmark |
+| Execution | Kotlin/TFLite; Python HTTP/WebSocket server | Python discrete-event simulation |
+| Model | Frozen backbone; MLP `w2/b2` training | Rank-4 `W0 + B @ A`; frozen A except naive |
+| Data | Local photos and corrections | 4,952 cached feature rows; non-IID clients |
+| Aggregation | Round/version and validation guards | Unbuffered baselines; buffered, weighted BOFL |
+| Evidence | Python/API/JVM checks; informal phone trials | One seeded cache study, not live phones |
 
-The reproduced **Stage 1 cache baseline is 34.07% accuracy and 0.3055 macro F1**. Current confidence gates give **60.04% selective accuracy at 11.07% coverage**, leaving most images unclassified. These [cache measurements](results/artifact_evaluation.json) are not representative phone accuracy. Saved corrections remain authoritative, and only confirmed categories create folder copies; originals are not rewritten.
+![Separate Android/coordinator and cached-feature verification paths.](docs/assets/architecture.svg)
 
-## Research basis and experimental design
+Photos stay local; the coordinator sees updates/counts. Publicly seeded noise
+is research instrumentation, not secure aggregation or end-to-end DP.
 
-- **FFA-LoRA-inspired freezing:** a shared frozen A removes the bilinear factor-averaging discrepancy. Here it is tested on a cached-feature classifier, not claimed as a full reproduction of the language-model paper.
-- **FedBuff-inspired buffering:** only BOFL waits for four arrivals and applies `w(tau) = (1 + tau)^(-alpha)` to stale deltas. Both baselines are unbuffered: immediately average current-server and arriving stale-client factors equally, with no lag weight or gate. This is not a full FedBuff protocol implementation.
-- **Lightweight admission, not FLAME:** BOFL combines a historical/reference-direction cosine check, a norm limit and validation-loss non-degradation. It does not implement FLAME's clustering. ALIE is an attack: this study uses an explicitly oracle-assisted, mean-plus-standard-deviation variant, plus scaling and sign-flip attacks.
+## Stage 1 baseline
 
-[Equations, settings, literature references and metric definitions](docs/SRS.md#11-stage-2-controlled-bofl-verification).
+- Centralized head, 4,952-row cache: **34.07% accuracy / 0.3055 macro F1** (**60.04% selective accuracy at 11.07% coverage**).
+- Verified Python/NumPy vs. Kotlin/JVM parity: `1.02e-5` maximum probability delta; `legacy_double_normalization_v1` mismatch isolated and retained for compatibility.
 
 ## Controlled BOFL results
 
-One fixed seed (`2026`), eight simulated clients and 96 jobs per arm. The baselines make 96 immediate server updates; BOFL makes 24 four-arrival buffer updates. Curves use the common processed-arrival budget, not unequal round counts. All arms share the same splits, job schedule and underlying B-noise random streams. A common frozen `W0` is fitted on a train-only warm-start subset. The split is 2,968 train / 991 validation / 993 test rows; 592 train rows warm-start `W0`, and the other 2,376 are partitioned across clients.
+Seed `2026`; eight clients; 96 jobs/arm; Dirichlet concentration `0.5`.
+Baselines: static clipping/noise; immediate, lag-unweighted factor averaging.
+BOFL: frozen A, adaptive clipping, `K=4`, `(1+tau)^(-1)` weights.
+Current gate: cosine, norm and per-update validation-loss checks.
 
-The table is generated directly from [the CSV](results/bofl_ablation_metrics.csv); full-precision trajectories and decisions are in [the JSON trace](results/bofl_trace.json). Accuracy and rejection rates are fractions. `max E_cross` is the maximum actual-aggregation Frobenius gap (server/client pair for baselines, four rebased endpoints for BOFL); the noise ratio measures effective classifier-space noise relative to the same-step clipped clean update, not a privacy budget.
+[CSV](results/bofl_ablation_metrics.csv) / [full trace](results/bofl_trace.json).
+Rates are fractions; noise ratio is not epsilon.
+`max E_cross`: maximum measured gap for each arm's actual operator.
 
 <!-- BOFL_RESULTS_START -->
 
@@ -53,56 +50,72 @@ The table is generated directly from [the CSV](results/bofl_ablation_metrics.csv
 
 <!-- BOFL_RESULTS_END -->
 
-**Interpretation:** freezing A eliminates the aggregation discrepancy to numerical precision, but does not guarantee better learning. In this run BOFL does **not** beat the naive arm on test macro F1. Its gate rejects 20 of 26 injected attacks **and 45 of 70 honest updates**. The false rejection rate is a serious limitation, not evidence of a deployable poisoning defense. No favorable seed or hyperparameter search was used to replace this outcome.
+- **Algebraic Cross-Term Eliminated:** Freezing $A_0$ removes the bilinear gap
+  $\|\overline{BA}-\bar B\bar A\|_F \to 0$ to floating-point precision.
+- **The Robustness-Utility Trade-off:** Under non-IID splits and local Gaussian
+  DP noise, single-update admission blocks **20/26 attacks (76.9% TPR)** but
+  falsely rejects **45/70 honest updates (64.3% FPR)**.
+- **Data Starvation:** Discarding 64.3% of honest updates risks starving
+  minority-class signal: BOFL reaches **0.2421 macro F1**, versus **0.2525** for
+  unbuffered `FedLoRA-Naive`.
 
-![Measured validation loss, test macro F1 and factor-aggregation error across the three arms.](docs/assets/bofl_convergence_and_crossterm.svg)
+![Validation loss, test macro F1 and aggregation gap.](docs/assets/bofl_convergence_and_crossterm.svg)
 
-![Measured honest and attack admission counts, per-type rejection rates and observed staleness weights.](docs/assets/bofl_gate_diagnostics.svg)
+![Honest/attack admission counts, rejection rates and staleness weights.](docs/assets/bofl_gate_diagnostics.svg)
 
-Stage 2 uses a different classifier and internal split, so its accuracy is not directly comparable to the Stage 1 MLP baseline. The cache lacks raw-image/group/preprocessing provenance and has prior selection use. Row-wise splitting does not establish independent people/events or a new gallery benchmark. Test curves are observed over a fixed run, not used by the gate or for early stopping. The three-arm comparison combines several mechanisms; it does not isolate each BOFL component's causal contribution. It is one seeded run, not multi-seed statistical evidence.
+Reused cache, incomplete image/group provenance: not a subject-independent holdout.
+Different models/splits make Stage 1 and Stage 2 scores not directly comparable.
 
-## Reproduce Stage 2
+## Next Steps: Fixing the 64.3% False-Rejection Bottleneck
 
-Use Python 3.11 and an activated virtual environment, from the repository root:
+Audit-driven follow-ups:
+
+1. **Buffer-Before-Gate Validation (Post-Aggregation Gating).**
+   Validate the staleness-weighted mean of $K$ updates $\Delta B_i$, not each
+   noisy client update. Use an explicit, validation-calibrated DP-variance slack
+   $\epsilon_{\text{DP}}$ with [Zeno++](https://arxiv.org/abs/1903.07020)-inspired descent acceptance.
+   For independent Gaussian noise under the current fixed-$K$ denominator,
+   variance is $K^{-2}\sum_i w_i^2\sigma_i^2$; equal variance and unit weights
+   recover the $1/K$ reduction.
+
+2. **Pairwise Clustering Over Single-Direction Thresholds.**
+   Evaluate FLAME-style HDBSCAN on buffered pairwise cosines instead of the
+   global-reference cutoff. Test separation of coordinated ALIE perturbations
+   from diverse honest gradients; report per-class FPR.
+
+3. **Orthonormal Frozen Projection ($A_0 A_0^\top = I_r$).**
+   QR initialization is **already implemented**. Retain it rather than raw
+   Gaussian draws, and extend this guardrail to future block adapters:
+   $\|\Delta W_i\|_F=\|\Delta B_i A_0\|_F=\|\Delta B_i\|_F$.
+   This prevents singular-value distortion of the clipping norm.
+
+4. **Single-Normalization Feature Re-Extraction & Last-Block Adaptation.**
+   Re-extract a fresh grouped train/validation/test split with single normalization
+   and retrain its matching head. Compare classifier-only adapters against
+   adapters in the final 1-2 backbone blocks; leave the deployed legacy bundle intact.
+
+Compare attack TPR, honest/per-class FPR and held-out macro F1 before deployment.
+
+## Quickstart
+
+Python 3.11, activated environment, repository root. Server terminal:
 
 ```bash
 python -m pip install -r requirements-dev.txt
-OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 python -m experiments.bofl_benchmark --output-dir results --plots-dir docs/assets
-python -m pytest -q
-```
-
-The benchmark needs no downloads, GPU, running coordinator or phone. It performs real local gradient computation and aggregation over the existing cache. The reproduction test runs the command in a temporary output directory and compares the CSV within the documented numeric tolerance. [Full setup and verification commands](docs/SRS.md#10-source-setup-and-reproduction).
-
-To regenerate the figures and this table from existing logs:
-
-```bash
-python -m experiments.bofl_plots --results-dir results --assets-dir docs/assets --update-readme README.md
-```
-
-## Run Stage 1
-
-```bash
-python -m pip install -r server/requirements.txt
 python server/run_server.py
 ```
 
-Open `http://localhost:8000/dashboard/` and enter the private console access code. A phone on the same trusted LAN connects with `PC_LAN_IP:8000@TOKEN`. Open `android/` with SDK Platform 36 and JDK 21 to build the app. The current revision has not been APK/device-tested or rebuilt on Windows; the existing Windows ZIP predates these changes.
+Separate terminal for verification/replay:
 
-`legacy_double_normalization_v1` and the existing head pairing are preserved. Stage 2 does not modify, export or deploy its low-rank adapter to Android. On-device LoRA backpropagation, measured wireless traces and representative gallery evaluation remain future work.
-
-## Privacy, licensing and project layout
-
-Photos are not uploaded by the Stage 1 learning path, but the coordinator sees individual updates, counts and local metrics. There is no secure aggregation or full-protocol privacy guarantee. Use a trusted LAN or TLS. Stage 2 uses **publicly seeded noise and diagnostic traces for replay**, not a private deployment. Its adaptive bound is post-processing of admitted noisy payloads, not an unaccounted private-gradient quantile.
-
-Project source is [MIT licensed](LICENSE). This does **not** relicense third-party images, model artifacts or dependencies. Preserve [image-specific attribution](tests/fixtures/smoke_images.json), bundled dependency notices and the [model/data provenance limitations](docs/SRS.md#12-licensing-and-third-party-materials).
-
-```text
-android/       Stage 1 phone application
-server/        Stage 1 coordinator, dashboard and unchanged model artifacts
-experiments/   Stage 2 BOFL harness, plots and separate offline head tools
-scripts/       Repeatable engineering verification
-results/       Measured CSV, round trace and verification reports
-tests/         Regression tests, fixture provenance and Kotlin harnesses
-docs/          Specification and local SVG illustrations
-scratch/       Ignored temporary work; kept empty after verification
+```bash
+python -m pytest -q
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 python -m experiments.bofl_benchmark --output-dir results --plots-dir docs/assets
 ```
+
+Dashboard: `http://localhost:8000/dashboard/`; phone: `PC_LAN_IP:8000@TOKEN`.
+[Setup, methods and references](docs/SRS.md). No current APK/device or Windows rebuild is claimed.
+
+## License
+
+[MIT](LICENSE) covers project source, not third-party models, images or dependencies.
+Preserve [image attribution](tests/fixtures/smoke_images.json) and bundled notices.
