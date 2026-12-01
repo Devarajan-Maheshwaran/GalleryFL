@@ -28,19 +28,31 @@ def _validate_head(weights: Sequence[np.ndarray]) -> None:
 def probabilities(features: np.ndarray, weights: Sequence[np.ndarray]) -> np.ndarray:
     _validate_head(weights)
     features = np.asarray(features, dtype=np.float32)
-    if features.ndim != 2 or features.shape[1] != FEATURE_DIM:
+    if features.ndim != 2 or features.shape[1] != FEATURE_DIM or not len(features) or not np.isfinite(features).all():
         raise ValueError(f"Expected features shaped (N,{FEATURE_DIM}), got {features.shape}")
     w1, b1, w2, b2 = weights
-    hidden = np.maximum(features @ w1 + b1, 0.0)
-    logits = hidden @ w2 + b2
-    shifted = logits.astype(np.float64) - np.max(logits, axis=1, keepdims=True)
-    exponentials = np.exp(shifted)
-    return (exponentials / exponentials.sum(axis=1, keepdims=True)).astype(np.float32)
+    try:
+        with np.errstate(over="raise", invalid="raise", divide="raise"):
+            hidden = np.maximum(features @ w1 + b1, 0.0)
+            logits = hidden @ w2 + b2
+            shifted = logits.astype(np.float64) - np.max(logits, axis=1, keepdims=True)
+            exponentials = np.exp(shifted)
+            return (exponentials / exponentials.sum(axis=1, keepdims=True)).astype(np.float32)
+    except FloatingPointError as exc:
+        raise ValueError("Non-finite head computation") from exc
 
 
 def multiclass_report(labels: np.ndarray, probs: np.ndarray) -> dict:
-    labels = np.asarray(labels, dtype=np.int64)
-    predictions = np.asarray(probs).argmax(axis=1)
+    labels = np.asarray(labels)
+    if not np.issubdtype(labels.dtype, np.integer):
+        raise ValueError("Labels must be integer class IDs")
+    probs = np.asarray(probs)
+    if (labels.ndim != 1 or not labels.size or probs.shape != (labels.size, NUM_CLASSES)
+            or np.any(labels < 0) or np.any(labels >= NUM_CLASSES)
+            or not np.isfinite(probs).all() or np.any(probs < 0) or np.any(probs > 1)
+            or not np.allclose(probs.sum(axis=1), 1, atol=1e-5)):
+        raise ValueError("Invalid labels or non-finite probabilities")
+    predictions = probs.argmax(axis=1)
     per_class = {}
     precisions = []
     recalls = []
@@ -83,8 +95,10 @@ def atomic_write_json(path: str | Path, payload: Mapping | Sequence) -> None:
     descriptor, temp_name = tempfile.mkstemp(dir=path.parent, suffix=".json")
     try:
         with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-            json.dump(payload, handle, indent=2)
+            json.dump(payload, handle, indent=2, allow_nan=False)
             handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
         os.replace(temp_name, path)
     finally:
         if os.path.exists(temp_name):

@@ -47,8 +47,16 @@ def _atomic_copy(source: Path, destination: Path) -> None:
 
 def _read_version(path: Path) -> int:
     try:
+        # New checkpoints commit their version inside the NPZ. A stale text
+        # mirror must not cause an upgrade to overwrite a newer learned head.
+        snapshot = path.with_name("head_weights.npz")
+        if snapshot.exists():
+            import numpy as np
+            with np.load(snapshot, allow_pickle=False) as head:
+                if "model_version" in head:
+                    return int(head["model_version"])
         return int(path.read_text(encoding="utf-8").strip())
-    except (OSError, ValueError):
+    except (OSError, ValueError, KeyError):
         return 0
 
 
@@ -76,7 +84,8 @@ def _prepare_runtime(asset_dir: Path, data_dir: Path) -> None:
             if existing.exists():
                 shutil.copy2(existing, backup_dir / name)
 
-    # Immutable validation/backbone artifacts are refreshed from the signed ZIP.
+    # Immutable validation/backbone artifacts are refreshed from the bundled ZIP.
+    # Releases are checksum-verifiable, not digitally signed.
     always_refresh = {
         "base_model.tflite",
         "baseline_metrics.json",

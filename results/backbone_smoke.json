@@ -1,0 +1,76 @@
+{
+  "command": "OPENBLAS_NUM_THREADS=1 python -m scripts.smoke_backbone --download --output results/backbone_smoke.json --features .cache/backbone_smoke.npz",
+  "purpose": "Eight public real-image inference fixtures, not a seven-class benchmark or a training dataset. No accuracy estimate is derived from this set.",
+  "num_images": 8,
+  "backbone_sha256": "24d30971cb279c7aeaf5700dafc8c3aa558a172a4fcd8436149f033a24687e50",
+  "runtime": "ai-edge-litert",
+  "runtime_version": "1.4.0",
+  "pillow_version": "11.0.0",
+  "resize_profile": "Pillow EXIF transpose, RGB, bilinear stretch 224x224; not bit-identical to Android ImageDecoder",
+  "projection_shape": [
+    8,
+    1024
+  ],
+  "repeated_inference_max_abs_error": 0.0,
+  "profile_mean_feature_std_across_images": {
+    "legacy_double_normalization_v1": 0.01612827181816101,
+    "embedded_raw_rgb_v2": 0.33099275827407837
+  },
+  "legacy_head_predictions_not_ground_truth": [
+    {
+      "image": "astronaut.png",
+      "image_sha256": "88431cd9653ccd539741b555fb0a46b61558b301d4110412b5bc28b5e3ea6cb5",
+      "argmax": "people",
+      "score": 0.6092057228088379
+    },
+    {
+      "image": "camera.png",
+      "image_sha256": "b0793d2adda0fa6ae899c03989482bff9a42d3d5690fc7e3648f2795d730c23a",
+      "argmax": "nature",
+      "score": 0.4243530333042145
+    },
+    {
+      "image": "chelsea.png",
+      "image_sha256": "596aa1e7cb875eb79f437e310381d26b338a81c2da23439704a73c4651e8c4bb",
+      "argmax": "objects",
+      "score": 0.28095439076423645
+    },
+    {
+      "image": "grass.png",
+      "image_sha256": "b6b6022426b38936c43a4ac09635cd78af074e90f42ffa8227ac8b7452d39f89",
+      "argmax": "nature",
+      "score": 0.8706518411636353
+    },
+    {
+      "image": "coffee.png",
+      "image_sha256": "cc02f8ca188b167c775a7101b5d767d1e71792cf762c33d6fa15a4599b5a8de7",
+      "argmax": "places",
+      "score": 0.4967842102050781
+    },
+    {
+      "image": "clock_motion.png",
+      "image_sha256": "f029226b28b642e80113d86622e9b215ee067a0966feaf5e60604a1e05733955",
+      "argmax": "places",
+      "score": 0.49163177609443665
+    },
+    {
+      "image": "text.png",
+      "image_sha256": "bd84aa3a6e3c9887850d45d606c96b2e59433fbef50338570b63c319e668e6d1",
+      "argmax": "objects",
+      "score": 0.33872753381729126
+    },
+    {
+      "image": "rocket.jpg",
+      "image_sha256": "c2dd0de7c538df8d111e479619b129464d0269d0ae5fd18ca91d33a7fdfea95c",
+      "argmax": "places",
+      "score": 0.33746790885925293
+    }
+  ],
+  "raw_rgb_head_evaluated": false,
+  "limitations": [
+    "Eight convenience fixtures do not cover seven gallery parents",
+    "No accuracy/FL improvement is inferred from this smoke check",
+    "Pillow/CPU inference is not an Android device test",
+    "Raw-RGB features require a newly trained matching head; the old head is deliberately NOT evaluated on them"
+  ]
+}

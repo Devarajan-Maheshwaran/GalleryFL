@@ -6,12 +6,15 @@ echo "========================================="
 
 if [ ! -d "venv" ]; then
     echo "Creating virtual environment..."
-    python3 -m venv venv
+    python3 -m venv venv || { echo "ERROR: Could not create the Python environment." >&2; exit 1; }
 fi
-source venv/bin/activate
+source venv/bin/activate || { echo "ERROR: Could not activate the Python environment." >&2; exit 1; }
 
 echo "Installing requirements..."
-pip install -r requirements.txt > /dev/null 2>&1
+if ! python -m pip install --disable-pip-version-check -r requirements.txt; then
+    echo "ERROR: Dependency installation failed; the server was not started." >&2
+    exit 1
+fi
 
 echo ""
 echo "Server will be available on LAN IP:"

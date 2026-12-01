@@ -148,5 +148,7 @@ data class ClassStats(
 )
 
 object PersonalizationConfig {
-    var isLocalBiasEnabled: Boolean = true
+    // Usage popularity is not evidence that an image belongs to a category.
+    // Keep the optional historical heuristic off until independently evaluated.
+    var isLocalBiasEnabled: Boolean = false
 }

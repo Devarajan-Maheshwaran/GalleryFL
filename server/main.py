@@ -1,18 +1,18 @@
 import asyncio
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Header, Depends
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Depends, Request
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import JSONResponse, Response, FileResponse
+from fastapi.responses import JSONResponse, Response, FileResponse, RedirectResponse
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 import uvicorn
 import logging
 import os
 import uuid
-import secrets
 import numpy as np
 import socket
-import base64
 import json
+import io
+import zipfile
 from pathlib import Path
 from typing import Optional, List
 
@@ -21,9 +21,10 @@ from metrics import MetricsStore
 from model_manager import ModelManager
 from fl_coordinator import FLCoordinator
 from ws_manager import ws_manager
-from security import validate_update, AuditLog, TrustScorer, RateLimiter, generate_access_code
+from security import AuditLog, TrustScorer, RateLimiter, generate_access_code, token_matches
 from taxonomy_parser import TaxonomyParser
 from tag_demand import TagDemandStore
+from runtime import DATA_DIR, SERVER_DIR, data_path
 
 # Additive product feature: recency-weighted demand over taxonomy tags.
 # Clients POST the tags they actually use (applied while organizing, or predicted
@@ -40,21 +41,26 @@ except Exception:
     _VALID_TAGS = set()
 
 class TrainingStartRequest(BaseModel):
-    min_clients: Optional[int] = None
-    max_rounds: Optional[int] = None
-    local_epochs: Optional[int] = None
+    min_clients: Optional[int] = Field(default=None, ge=2, le=100)
+    max_rounds: Optional[int] = Field(default=None, ge=1, le=1000)
+    local_epochs: Optional[int] = Field(default=None, ge=1, le=20)
 
 logging.basicConfig(level=logging.INFO, format="[%(asctime)s] %(levelname)s - %(message)s")
 
-SERVER_DIR = Path(__file__).resolve().parent
-RUNTIME_DATA_DIR = Path(os.environ.get("FGT_DATA_DIR", os.getcwd())).expanduser().resolve()
+RUNTIME_DATA_DIR = DATA_DIR
 
 app = FastAPI(title="FGT Server API")
 
+
+@app.get("/", include_in_schema=False)
+async def dashboard_root():
+    return RedirectResponse("/dashboard/")
+
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=[],
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -72,7 +78,7 @@ audit_log = AuditLog()
 trust_scorer = TrustScorer()
 rate_limiter = RateLimiter()
 coordinator = FLCoordinator(config, metrics_store, model_manager, trust_scorer)
-historical_norms: list = []
+
 
 def get_lan_ip() -> str:
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -108,7 +114,8 @@ async def startup_event():
         finally:
             sock.close()
             
-    threading.Thread(target=listen_udp, daemon=True).start()
+    if os.environ.get("FGT_DISABLE_DISCOVERY") != "1":
+        threading.Thread(target=listen_udp, daemon=True).start()
 
     # Start background cleanup task for inactive clients (heartbeat timeout)
     import time
@@ -118,6 +125,8 @@ async def startup_event():
             now = time.time()
             to_disconnect = []
             for cid, meta in list(coordinator.registered_clients.items()):
+                if cid not in ws_manager.online_clients:
+                    continue
                 if cid == "dashboard":
                     continue
                 # If they haven't sent a heartbeat in 30 seconds, clean them up
@@ -134,10 +143,10 @@ async def startup_event():
                         pass
                 ws_manager.disconnect(cid)
                 await coordinator.on_client_disconnected(cid)
-                coordinator.registered_clients.pop(cid, None)
+                # Retain registration for authenticated reconnect after heartbeat loss.
                 await ws_manager.broadcast({"type": "client_disconnected", "data": {"client_id": cid}})
                 
-    asyncio.create_task(cleanup_offline_clients())
+    app.state.cleanup_task = asyncio.create_task(cleanup_offline_clients())
 
     logging.info("=========================================")
     logging.info("          FGT SERVER STARTUP             ")
@@ -149,21 +158,38 @@ async def startup_event():
     # Populate a real current-model baseline for the dashboard at startup.
     await asyncio.to_thread(coordinator._run_evaluation)
 
+@app.on_event("shutdown")
+async def shutdown_event():
+    coordinator.stop()
+    task = getattr(app.state, "cleanup_task", None)
+    if task:
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+    tag_demand.flush()
+
+
 class RegisterRequest(BaseModel):
-    device_model: str
-    nickname: str
+    device_model: str = Field(min_length=1, max_length=128)
+    nickname: str = Field(min_length=1, max_length=80)
     client_id: Optional[str] = None
+    input_preprocessing: str = "legacy_double_normalization_v1"
+    dp_mechanism: str = "legacy_unspecified"
 
 class ClientUpdateRequest(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
     client_id: str
-    weights: str
-    num_samples: int
-    human_labeled_samples: int = 0
-    pseudo_labeled_samples: int = 0
-    local_loss: float
-    local_accuracy: float
+    weights: str = Field(min_length=1, max_length=2113624)
+    num_samples: int = Field(gt=0, le=10000)
+    human_labeled_samples: int = Field(default=0, ge=0, le=10000)
+    pseudo_labeled_samples: int = Field(default=0, ge=0, le=10000)
+    local_loss: float = Field(ge=0)
+    local_accuracy: float = Field(ge=0, le=1)
     round: int
     base_model_version: int
+    session_id: Optional[str] = Field(default=None, min_length=1, max_length=64)
 
 
 class ClientSkipRequest(BaseModel):
@@ -171,14 +197,45 @@ class ClientSkipRequest(BaseModel):
     round: int
     base_model_version: int
     reason: str = "insufficient_usable_examples"
+    session_id: Optional[str] = Field(default=None, min_length=1, max_length=64)
 
-async def verify_token(x_fgt_token: Optional[str] = Header(None)):
-    if x_fgt_token != config.server_token:
-        raise HTTPException(status_code=401, detail="Invalid or missing access token")
+def authenticated(request: Request) -> bool:
+    token = request.headers.get("x-fgt-token") or request.cookies.get("galleryfl_session", "")
+    return token_matches(token, config.server_token)
+
+
+async def verify_token(request: Request):
+    if not authenticated(request):
+        raise HTTPException(status_code=401, detail="Enter the server access code")
+    # Browser cookie authentication must be same-origin. Native clients use a header.
+    origin = request.headers.get("origin")
+    if origin and origin != f"{request.url.scheme}://{request.url.netloc}":
+        raise HTTPException(status_code=403, detail="Cross-origin control requests are not allowed")
+
+
+class DashboardLogin(BaseModel):
+    token: str = Field(min_length=1, max_length=128)
+
+
+@app.post("/api/dashboard/session")
+async def dashboard_session(req: DashboardLogin, request: Request):
+    origin = request.headers.get("origin")
+    if origin and origin != f"{request.url.scheme}://{request.url.netloc}":
+        raise HTTPException(status_code=403, detail="Cross-origin login is not allowed")
+    if not token_matches(req.token, config.server_token):
+        raise HTTPException(status_code=401, detail="Invalid access code")
+    response = JSONResponse({"status": "authenticated"})
+    response.set_cookie("galleryfl_session", req.token, httponly=True, samesite="strict",
+                        secure=request.url.scheme == "https")
+    return response
 
 @app.post("/api/register", dependencies=[Depends(verify_token)])
 async def register_client(req: RegisterRequest):
+    if req.input_preprocessing != model_manager.input_preprocessing:
+        raise HTTPException(status_code=426, detail="Client preprocessing and server head are incompatible")
     client_id = req.client_id if req.client_id else str(uuid.uuid4())
+    if client_id == "dashboard" or len(client_id) > 128:
+        raise HTTPException(status_code=400, detail="Invalid client identifier")
     coordinator.register_client(client_id, req.model_dump())
     audit_log.log("client_registered", {"client_id": client_id, "nickname": req.nickname})
     await ws_manager.broadcast({"type": "client_connected", "data": {"client_id": client_id, "nickname": req.nickname, "device_model": req.device_model}})
@@ -186,16 +243,20 @@ async def register_client(req: RegisterRequest):
 
 @app.get("/api/model/current")
 async def get_current_model(client_version: int = 0):
-    if client_version == model_manager.current_version - 1 and hasattr(model_manager, 'last_delta'):
+    if client_version > 0 and client_version == model_manager.current_version - 1 and getattr(model_manager, "last_delta", None):
         return Response(
             content=model_manager.get_serialized_delta(), 
             media_type="text/plain", 
-            headers={"X-Model-Format": "delta", "X-Model-Version": str(model_manager.current_version)}
+            headers={"X-Model-Format": "delta", "X-Model-Version": str(model_manager.current_version),
+                     "X-Model-Input-Profile": model_manager.input_preprocessing,
+                     "X-Model-Backbone-SHA256": model_manager.backbone_sha256}
         )
     return Response(
         content=model_manager.get_serialized_weights(), 
         media_type="text/plain",
-        headers={"X-Model-Format": "full", "X-Model-Version": str(model_manager.current_version)}
+        headers={"X-Model-Format": "full", "X-Model-Version": str(model_manager.current_version),
+                 "X-Model-Input-Profile": model_manager.input_preprocessing,
+                 "X-Model-Backbone-SHA256": model_manager.backbone_sha256}
     )
 
 @app.get("/api/model/status")
@@ -224,55 +285,30 @@ async def get_model_schema():
 async def submit_update(req: ClientUpdateRequest):
     if req.client_id not in coordinator.registered_clients:
         raise HTTPException(status_code=403, detail="Client must register before submitting updates")
-    if req.num_samples <= 0:
-        raise HTTPException(status_code=400, detail="num_samples must be positive")
-    if req.human_labeled_samples < 0 or req.pseudo_labeled_samples < 0:
-        raise HTTPException(status_code=400, detail="label-source counts must be non-negative")
-    if req.human_labeled_samples + req.pseudo_labeled_samples != req.num_samples:
-        raise HTTPException(status_code=400, detail="label-source counts must sum to num_samples")
-    if not rate_limiter.check(req.client_id, req.round):
-        raise HTTPException(status_code=429, detail="Rate limit exceeded: too many updates for the same round")
-
+    nickname = coordinator.registered_clients[req.client_id].get("nickname", req.client_id[:8])
+    # An update is observed even if it will be rejected or the round rolled back.
+    metrics_store.observe_release(req.client_id, nickname, config.dp_epsilon, config.dp_delta)
+    if not rate_limiter.check(req.client_id, req.round, coordinator.session_id):
+        metrics_store.record_rejection("rate_limit")
+        raise HTTPException(status_code=429, detail="Repeated submission for the same round")
     try:
         weights = model_manager.deserialize_weights(req.weights)
-    except Exception as e:
-        raise HTTPException(status_code=400, detail=f"Weight decode failed: {str(e)}")
-
-    # Anomaly detection must run on the DELTA (submitted - current global), not
-    # on the full weight vector. The full-vector norm is dominated by the
-    # near-invariant global head and has ~zero variance across rounds, which made
-    # the 3-sigma gate reject every legitimate update after the first two rounds.
-    delta = [w - g for w, g in zip(weights, model_manager.global_weights)]
-    update_norm = float(sum(np.linalg.norm(d) for d in delta))
-    is_valid, reason = validate_update(req.client_id, weights, model_manager.global_weights, update_norm, historical_norms)
-    if not is_valid:
-        trust_scorer.update_score(req.client_id, False, reason)
+    except ValueError as exc:
+        metrics_store.record_rejection("decode_error")
+        audit_log.log("update_rejected", {"client_id": req.client_id, "reason": "decode_error"})
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    metadata = req.model_dump(exclude={"client_id", "weights"})
+    if not coordinator.submit_client_update(req.client_id, weights, metadata):
+        reason = coordinator.last_rejection_reason
+        if reason in {"layer_count", "shape", "non_finite", "frozen_layer_modified", "excessive_norm"}:
+            trust_scorer.update_score(req.client_id, False, reason)
         audit_log.log("update_rejected", {"client_id": req.client_id, "reason": reason})
-        logging.warning(f"Update REJECTED from client {req.client_id[:8]}: {reason}")
-        raise HTTPException(status_code=400, detail=f"Update rejected: {reason}")
-
+        conflict = reason in {"stale_round", "stale_version", "duplicate_response", "round_closed", "not_a_participant", "stale_session"}
+        raise HTTPException(status_code=409 if conflict else 400, detail=reason)
     trust_scorer.update_score(req.client_id, True)
-    historical_norms.append(update_norm)
-    audit_log.log("update_accepted", {"client_id": req.client_id, "norm": update_norm, "samples": req.num_samples})
-
-    logging.info(f"Update ACCEPTED from client {req.client_id[:8]} (samples={req.num_samples}, loss={req.local_loss:.4f}, accuracy={req.local_accuracy:.4f})")
-
-    accepted = coordinator.submit_client_update(
-        req.client_id,
-        weights,
-        {
-            "num_samples": req.num_samples,
-            "human_labeled_samples": req.human_labeled_samples,
-            "pseudo_labeled_samples": req.pseudo_labeled_samples,
-            "local_loss": req.local_loss,
-            "local_accuracy": req.local_accuracy,
-            "round": req.round,
-            "base_model_version": req.base_model_version,
-        },
-    )
-    if not accepted:
-        raise HTTPException(status_code=409, detail="Update is stale, duplicate, or no training round is active")
-    await ws_manager.broadcast({"type": "update_received", "data": {"client_id": req.client_id, "round": coordinator.current_round}})
+    audit_log.log("update_accepted", {"client_id": req.client_id, "round": req.round,
+                                    "norm": coordinator.last_update_diagnostics[req.client_id]["delta_norm"]})
+    await ws_manager.broadcast({"type": "update_received", "data": {"client_id": req.client_id, "round": req.round}})
     return {"status": "accepted"}
 
 
@@ -285,6 +321,7 @@ async def skip_update(req: ClientSkipRequest):
         {
             "round": req.round,
             "base_model_version": req.base_model_version,
+            "session_id": req.session_id,
             "reason": req.reason[:120],
         },
     )
@@ -294,7 +331,7 @@ async def skip_update(req: ClientSkipRequest):
 
 
 @app.get("/api/training/status")
-async def get_training_status():
+async def get_training_status(request: Request):
     online_list = []
     for cid in ws_manager.online_clients:
         if cid == "dashboard":
@@ -314,14 +351,16 @@ async def get_training_status():
         "total_parameters": model_manager.get_total_parameters(),
         "connected_clients": len(online_list),
         "registered_clients": len(coordinator.registered_clients),
-        "access_code": f"{get_lan_ip()}:{config.port}@{config.server_token}",
-        "access_token": config.server_token,
+        "access_code": f"{get_lan_ip()}:{config.port}@{config.server_token}" if authenticated(request) else None,
         "server_address": f"http://{get_lan_ip()}:{config.port}",
-        "online_clients": online_list
+        "online_clients": online_list if authenticated(request) else [],
+        "rejections": dict(metrics_store.rejections) if authenticated(request) else {},
+        "input_preprocessing": model_manager.input_preprocessing,
     }
 
-@app.post("/api/training/regenerate-token")
-async def regenerate_token():
+@app.post("/api/training/regenerate-token", dependencies=[Depends(verify_token)])
+async def regenerate_token(request: Request):
+    coordinator.stop()
     config.server_token = generate_access_code(8)
     config.save()
     
@@ -329,7 +368,7 @@ async def regenerate_token():
     coordinator.registered_clients.clear()
     
     # Kick active training client sessions
-    to_kick = [cid for cid in ws_manager.online_clients if cid != "dashboard"]
+    to_kick = list(ws_manager.online_clients)
     for cid in to_kick:
         ws = ws_manager.active_connections.get(cid)
         if ws:
@@ -341,21 +380,25 @@ async def regenerate_token():
             
     await ws_manager.broadcast({"type": "clients_cleared"})
     logging.info(f"Regenerated access token. All old registrations revoked. New FGT Access Code: {config.server_token}")
-    return {"access_code": f"{get_lan_ip()}:{config.port}@{config.server_token}", "access_token": config.server_token, "server_address": f"http://{get_lan_ip()}:{config.port}"}
+    response = JSONResponse({"access_code": f"{get_lan_ip()}:{config.port}@{config.server_token}",
+                             "server_address": f"http://{get_lan_ip()}:{config.port}"})
+    response.set_cookie("galleryfl_session", config.server_token, httponly=True, samesite="strict",
+                        secure=request.url.scheme == "https")
+    return response
 
-@app.get("/api/metrics/history")
+@app.get("/api/metrics/history", dependencies=[Depends(verify_token)])
 async def get_metrics_history():
     return {"history": [h.model_dump() for h in metrics_store.history]}
 
-@app.get("/api/metrics/leaderboard")
+@app.get("/api/metrics/leaderboard", dependencies=[Depends(verify_token)])
 async def get_leaderboard():
     return {"leaderboard": metrics_store.get_leaderboard()}
 
-@app.get("/api/metrics/summary")
+@app.get("/api/metrics/summary", dependencies=[Depends(verify_token)])
 async def get_summary():
     return metrics_store.get_summary()
 
-@app.post("/api/training/start")
+@app.post("/api/training/start", dependencies=[Depends(verify_token)])
 async def start_training(req: Optional[TrainingStartRequest] = None):
     if coordinator.is_training:
         return {"status": "already_training"}
@@ -369,14 +412,8 @@ async def start_training(req: Optional[TrainingStartRequest] = None):
         if req.local_epochs is not None:
             config.local_epochs = max(1, req.local_epochs)
         logging.info(f"Updated training config from dashboard: min_clients={config.min_clients}, max_rounds={config.max_rounds}, local_epochs={config.local_epochs}")
-    # Fresh anomaly-detection baseline for this session. The 3-sigma gate
-    # compares each round's delta norm against recent history; carrying history
-    # across sessions (or a client-strategy change, e.g. switching from a tiny
-    # fixed clip to adaptive clipping) would reject legitimate larger deltas as
-    # "anomalies". Clearing here keeps the gate meaningful without blocking
-    # valid updates.
-    historical_norms.clear()
-    asyncio.create_task(coordinator.start_training())
+    if not await coordinator.start_training():
+        raise HTTPException(status_code=409, detail=f"Need at least {config.min_clients} online clients")
     return {"status": "started"}
 
 @app.get("/api/taxonomy")
@@ -396,7 +433,7 @@ async def get_taxonomy():
 
 class TagSignalRequest(BaseModel):
     client_id: Optional[str] = None
-    tags: List[str] = []
+    tags: List[str] = Field(default_factory=list, max_length=100)
 
 
 @app.post("/api/taxonomy/signal", dependencies=[Depends(verify_token)])
@@ -415,7 +452,7 @@ async def post_tag_signal(req: TagSignalRequest):
     return {"ok": True, "received": len(incoming), "recorded": recorded, "client_id": req.client_id}
 
 
-@app.get("/api/taxonomy/demand")
+@app.get("/api/taxonomy/demand", dependencies=[Depends(verify_token)])
 async def get_tag_demand(client_id: Optional[str] = None):
     """Recency-weighted demand over the taxonomy: which tags are hot right now.
 
@@ -443,6 +480,9 @@ async def get_runtime_config():
         "mu": config.mu,
         "aggregation": "clipped_sample_weighted_fedavg",
         "dp_epsilon_per_round": config.dp_epsilon,
+        "dp_enabled": config.dp_epsilon > 0,
+        "privacy_scope": "conditional parameter-vector DP only; counts, metrics and participation are not private",
+        "dp_mechanism": "upgraded clients: fixed-size replace-one Gaussian/zCDP",
         "dp_delta_per_round": config.dp_delta,
         "max_grad_norm": config.max_grad_norm,
         "pseudo_label_threshold": config.pseudo_label_threshold,
@@ -455,7 +495,7 @@ async def get_runtime_config():
     }
 
 
-@app.get("/api/metrics/comparison")
+@app.get("/api/metrics/comparison", dependencies=[Depends(verify_token)])
 async def get_comparison():
     categories = []
     
@@ -472,51 +512,31 @@ async def get_comparison():
     if not categories:
         categories = ["people", "places", "activities", "objects", "documents", "nature", "events"]
 
-    def compute_scores(eval_file):
-        scores = [0.0] * len(categories)
-        if os.path.exists(eval_file) and os.path.exists(tax_path):
-            try:
-                with open(eval_file, "r") as f:
-                    data = json_mod.load(f)
-                with open(tax_path, "r") as tf:
-                    tax = json_mod.load(tf)
-                
-                for i, cat in enumerate(categories):
-                    # Current reports are seven-parent single-label reports.
-                    parent_metrics = data.get("per_class", {}).get(cat)
-                    if isinstance(parent_metrics, dict):
-                        scores[i] = float(parent_metrics.get("f1", 0.0))
-                        continue
-                    # Compatibility only for historical 34-leaf reports.
-                    cat_node = next((c for c in tax.get("categories", []) if c["id"] == cat), None)
-                    if cat_node and "children" in cat_node:
-                        leaf_names = cat_node["children"]
-                        cat_f1s = [data.get("per_class", {}).get(name, {}).get("f1", 0.0) for name in leaf_names]
-                        scores[i] = sum(cat_f1s) / len(cat_f1s) if cat_f1s else 0.0
-            except Exception as e:
-                logging.error(f"Failed to read real evaluation metrics from {eval_file}: {e}")
-        return scores
+    def read_evaluation(path):
+        try:
+            data = json.loads(Path(path).read_text(encoding="utf-8"))
+            from dependability import usable_evaluation
+            if not usable_evaluation(data if "available" in data else data | {"available": True}):
+                return None
+            return data
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
 
-    baseline_path = str(SERVER_DIR / "models" / "baseline_metrics.json")
-    federated_path = str(RUNTIME_DATA_DIR / "output" / "latest_eval.json")
-    baseline = compute_scores(baseline_path)
-    federated = compute_scores(federated_path)
+    baseline = read_evaluation(Path(model_manager.model_dir) / "baseline_metrics.json")
+    current = read_evaluation(RUNTIME_DATA_DIR / "output" / "latest_eval.json")
+    if current and current.get("model_version") != model_manager.current_version:
+        current = None
+    def scores(report):
+        return [report.get("per_class", {}).get(cat, {}).get("f1") for cat in categories] if report else None
+    return {"categories": categories, "baseline": scores(baseline), "federated": scores(current),
+            "evaluated": baseline is not None and current is not None,
+            "dataset_note": "Repeated-selection legacy proxy cache, not an untouched gallery test set"}
 
-    evaluated = os.path.exists(baseline_path) and os.path.exists(federated_path)
-
-    return {
-        "categories": categories,
-        "baseline": baseline,
-        "federated": federated,
-        # Honest signal for the dashboard: until the runtime evaluator has produced a current held-out report, the UI should show "awaiting evaluation" rather than fake 0s.
-        "evaluated": evaluated
-    }
-
-@app.post("/api/training/stop")
+@app.post("/api/training/stop", dependencies=[Depends(verify_token)])
 async def stop_training():
     if not coordinator.is_training:
         return {"status": "not_training"}
-    coordinator.is_training = False
+    coordinator.stop()
     await ws_manager.broadcast({"type": "training_complete", "data": {"reason": "stopped_by_user", "final_round": coordinator.current_round}})
     return {"status": "stopped"}
 
@@ -527,16 +547,19 @@ async def export_model():
         raise HTTPException(status_code=404, detail="Model file not found")
     return FileResponse(model_path, media_type="application/octet-stream", filename="fgt_model.tflite")
 
-@app.get("/api/export/report")
+@app.get("/api/export/report", dependencies=[Depends(verify_token)])
 async def export_report():
     return JSONResponse(content=metrics_store.generate_report())
 
 @app.websocket("/ws/feed")
 async def websocket_endpoint(websocket: WebSocket):
     client_id = websocket.query_params.get("client_id", f"anon_{id(websocket)}")
-    token = websocket.headers.get("x-fgt-token")
+    token = websocket.headers.get("x-fgt-token") or websocket.cookies.get("galleryfl_session", "")
     is_dashboard = client_id == "dashboard"
-    if not is_dashboard and (token != config.server_token or client_id not in coordinator.registered_clients):
+    origin = websocket.headers.get("origin")
+    expected_origin = f"{'https' if websocket.url.scheme == 'wss' else 'http'}://{websocket.url.netloc}"
+    if ((origin and origin != expected_origin) or not token_matches(token, config.server_token)
+            or (not is_dashboard and client_id not in coordinator.registered_clients)):
         await websocket.close(code=1008, reason="Register with a valid access code before opening WebSocket")
         return
 
@@ -549,11 +572,30 @@ async def websocket_endpoint(websocket: WebSocket):
             if not is_dashboard:
                 try:
                     message = json.loads(raw_message)
-                    if message.get("type") == "heartbeat":
+                    if isinstance(message, dict) and message.get("type") == "heartbeat":
                         coordinator.record_heartbeat(client_id)
                 except (TypeError, ValueError):
                     logging.debug("Ignoring malformed WebSocket message from %s", client_id[:8])
     except WebSocketDisconnect:
-        ws_manager.disconnect(client_id)
-        await coordinator.on_client_disconnected(client_id)
-        await ws_manager.broadcast({"type": "client_disconnected", "data": {"client_id": client_id}})
+        pass
+    finally:
+        if ws_manager.disconnect(client_id, websocket):
+            await coordinator.on_client_disconnected(client_id)
+            await ws_manager.broadcast({"type": "client_disconnected", "data": {"client_id": client_id}})
+
+
+@app.get("/api/export/bundle", dependencies=[Depends(verify_token)])
+async def export_bundle():
+    """Export the ACTUAL learned head, schema and unchanged backbone together."""
+    output = io.BytesIO()
+    head = io.BytesIO()
+    np.savez_compressed(head, **{name: value for name, value in zip(("w1", "b1", "w2", "b2"), model_manager.global_weights)},
+                        model_version=np.asarray(model_manager.current_version))
+    with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("head_weights.npz", head.getvalue())
+        archive.writestr("model_schema.json", json.dumps(model_manager.get_schema(), indent=2))
+        archive.writestr("model_version.txt", str(model_manager.current_version))
+        for name in ("base_model.tflite", "thresholds.json"):
+            archive.write(Path(model_manager.model_dir) / name, name)
+    return Response(output.getvalue(), media_type="application/zip",
+                    headers={"Content-Disposition": 'attachment; filename="galleryfl-model-bundle.zip"'})

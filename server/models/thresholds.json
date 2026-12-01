@@ -21,5 +21,6 @@
     "nature": 0.7,
     "events": 1.01
   },
-  "calibration_note": "Conservative gates from held-out reliability; documents/events disabled pending trusted gallery corrections."
+  "calibration_note": "Fixed heuristic compatibility gates, not calibrated accuracy guarantees. Documents/events remain disabled for automatic assignment. See results/artifact_evaluation.json for measured selective accuracy AND coverage on the legacy proxy cache.",
+  "minimum_top2_margin": 0.1
 }

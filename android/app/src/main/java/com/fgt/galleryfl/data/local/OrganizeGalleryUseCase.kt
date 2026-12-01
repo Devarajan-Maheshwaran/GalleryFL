@@ -1,6 +1,7 @@
 package com.fgt.galleryfl.data.local
 
 import com.fgt.galleryfl.data.ml.ClassificationHead
+import com.fgt.galleryfl.data.ml.ClassificationPolicy
 import com.fgt.galleryfl.data.ml.ThresholdResolver
 import com.fgt.galleryfl.data.taxonomy.TaxonomyConfig
 
@@ -32,8 +33,8 @@ class OrganizeGalleryUseCase(
         for (image in images) {
             val withoutBias = classificationHead.forward(image.features, null)
             val withBias = classificationHead.forward(image.features, biasOffsets)
-            val bestClass = withBias.indices.maxByOrNull { withBias[it] } ?: continue
-            if (withBias[bestClass] >= thresholds[bestClass]) {
+            val bestClass = ClassificationPolicy.select(withBias, thresholds) ?: continue
+            run {
                 classMatches.getOrPut(bestClass) { mutableListOf() }.add(withBias[bestClass])
                 classImageIds.getOrPut(bestClass) { mutableListOf() }.add(image.imageId)
             }

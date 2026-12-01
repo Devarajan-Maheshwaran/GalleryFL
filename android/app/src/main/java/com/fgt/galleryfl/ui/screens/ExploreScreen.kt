@@ -1,5 +1,6 @@
 package com.fgt.galleryfl.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -33,6 +34,8 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.fgt.galleryfl.data.local.GalleryAlbum
 import com.fgt.galleryfl.data.local.GalleryImage
+import com.fgt.galleryfl.data.local.GalleryIndexSnapshot
+import com.fgt.galleryfl.data.local.IndexSummary
 import com.fgt.galleryfl.data.local.MediaStateStore
 import com.fgt.galleryfl.ui.components.*
 import com.fgt.galleryfl.ui.theme.FGTColors
@@ -45,12 +48,18 @@ fun ExploreScreen(
     smartAlbums: List<GalleryAlbum>,
     isScanning: Boolean,
     onScanClick: () -> Unit,
+    onCancelScan: () -> Unit = {},
     onAlbumClick: (GalleryAlbum) -> Unit,
     onOrganizeClick: () -> Unit = {},
     onUndoClick: () -> Unit = {},
     canUndo: Boolean = false,
     modelReady: Boolean = true,
-    onImageClick: (GalleryImage) -> Unit = {}
+    onImageClick: (GalleryImage) -> Unit = {},
+    scanSummary: IndexSummary = IndexSummary(),
+    indexSnapshot: GalleryIndexSnapshot? = null,
+    refreshKey: Int = 0,
+    isOrganizing: Boolean = false,
+    statusText: String = "",
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
 
@@ -58,16 +67,22 @@ fun ExploreScreen(
     // collection; null shows the AI-generated albums.
     var mediaView by remember { mutableStateOf<String?>(null) }
     var mediaImages by remember { mutableStateOf<List<GalleryImage>>(emptyList()) }
+    var selectedCategory by remember { mutableStateOf<String?>(null) }
+    BackHandler(enabled = mediaView != null) { mediaView = null }
 
-    LaunchedEffect(mediaView) {
+    LaunchedEffect(mediaView, photos, refreshKey, indexSnapshot) {
         if (mediaView == null) {
             mediaImages = emptyList()
             return@LaunchedEffect
         }
+        val trash = MediaStateStore.getTrashed(context).toSet()
         val uris = when (mediaView) {
-            "favorites" -> MediaStateStore.getFavorites(context)
-            "archive" -> MediaStateStore.getArchived(context)
-            "trash" -> MediaStateStore.getTrashed(context)
+            "favorites" -> MediaStateStore.getFavorites(context).filter { it !in trash }
+            "archive" -> MediaStateStore.getArchived(context).filter { it !in trash }
+            "trash" -> trash.toList()
+            "unclassified" -> indexSnapshot?.unclassified?.map { it.uri.toString() } ?: emptyList()
+            "failed" -> indexSnapshot?.failed?.map { it.uri.toString() } ?: emptyList()
+            "pending" -> indexSnapshot?.pending?.map { it.uri.toString() } ?: emptyList()
             else -> emptyList()
         }
         val byUri = photos.associateBy { it.uri.toString() }
@@ -83,7 +98,21 @@ fun ExploreScreen(
             modifier = Modifier.padding(start = 16.dp, top = 24.dp, bottom = 8.dp)
         )
 
-        FederatedIntelligenceIndicator(isActive = isScanning || modelReady)
+        FederatedIntelligenceIndicator(isActive = isScanning)
+        Text(
+            scanSummary.description + " · ${scanSummary.pending} pending",
+            style = MaterialTheme.typography.labelSmall, color = FGTColors.TextSecondary,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+        )
+        if (statusText.isNotBlank()) Text(
+            statusText, style = MaterialTheme.typography.bodySmall, color = FGTColors.TextSecondary,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp), maxLines = 3,
+        )
+        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(listOf("unclassified" to "Unclassified", "pending" to "Not scanned", "failed" to "Failed")) { (id, name) ->
+                FilterChip(selected = mediaView == id, onClick = { mediaView = if (mediaView == id) null else id }, label = { Text(name) })
+            }
+        }
 
         Row(
             modifier = Modifier
@@ -91,13 +120,14 @@ fun ExploreScreen(
                 .padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Button(onClick = onOrganizeClick, enabled = modelReady && !isScanning) {
+            Button(onClick = onScanClick, enabled = !isScanning && !isOrganizing) { Text("Scan") }
+            Button(onClick = onOrganizeClick, enabled = smartAlbums.isNotEmpty() && !isScanning && !isOrganizing) {
                 Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
                 Text("Organize")
             }
             if (canUndo) {
-                OutlinedButton(onClick = onUndoClick, enabled = !isScanning) {
+                OutlinedButton(onClick = onUndoClick, enabled = !isScanning && !isOrganizing) {
                     Icon(Icons.Outlined.Undo, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Undo")
@@ -175,7 +205,7 @@ fun ExploreScreen(
                     ) {
                         Icon(Icons.Outlined.AutoAwesome, null, Modifier.size(64.dp), tint = FGTColors.AccentPrimary)
                         Spacer(Modifier.height(16.dp))
-                        Text("Your AI categories will appear here", color = FGTColors.TextSecondary, textAlign = TextAlign.Center)
+                        Text("Review category suggestions here. Uncertain photos stay in Unclassified.", color = FGTColors.TextSecondary, textAlign = TextAlign.Center)
                         Spacer(Modifier.height(24.dp))
                         Button(onClick = onScanClick) { Text("Scan & Group") }
                     }
@@ -183,7 +213,12 @@ fun ExploreScreen(
             }
         } else if (isScanning) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = FGTColors.AccentPrimary)
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    CircularProgressIndicator(color = FGTColors.AccentPrimary)
+                    Spacer(Modifier.height(12.dp))
+                    Text("${scanSummary.processed} / ${scanSummary.total}", color = FGTColors.TextSecondary)
+                    TextButton(onClick = onCancelScan) { Text("Pause scan") }
+                }
             }
         } else {
             LazyColumn(
@@ -196,7 +231,7 @@ fun ExploreScreen(
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         items(smartAlbums.groupBy { it.folderPath.substringBefore("/") }.keys.toList()) { category ->
                             GlassContainer(
-                                modifier = Modifier.clickable { /* Filter logic in main */ },
+                                modifier = Modifier.clickable { selectedCategory = if (selectedCategory == category) null else category },
                                 cornerRadius = 20.dp,
                                 backgroundColor = FGTColors.BgGlass,
                                 elevation = 10.dp,
@@ -213,7 +248,8 @@ fun ExploreScreen(
                     }
                 }
 
-                smartAlbums.groupBy { it.folderPath.substringBefore("/") }.forEach { (cat, albums) ->
+                smartAlbums.filter { selectedCategory == null || it.folderPath.substringBefore("/") == selectedCategory }
+                    .groupBy { it.folderPath.substringBefore("/") }.forEach { (cat, albums) ->
                     item {
                         Text(cat, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = FGTColors.TextPrimary)
                         Spacer(Modifier.height(12.dp))
@@ -274,7 +310,7 @@ private fun FederatedIntelligenceIndicator(isActive: Boolean) {
         )
         Spacer(Modifier.width(10.dp))
         Text(
-            if (isActive) "Privacy-Engineered Sync Active" else "Local intelligence ready",
+            if (isActive) "Indexing on this device" else "Local suggestions · confirm before creating folders",
             style = MaterialTheme.typography.labelMedium,
             color = FGTColors.TextSecondary
         )

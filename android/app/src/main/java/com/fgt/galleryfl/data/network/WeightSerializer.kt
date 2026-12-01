@@ -1,74 +1,63 @@
 package com.fgt.galleryfl.data.network
 
-import android.util.Base64
+import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.Base64
 import java.util.zip.Deflater
 import java.util.zip.Inflater
 
+/** The wire contract is unchanged: base64(zlib(concat(uint32 length, float32 tensor))). */
 object WeightSerializer {
+    private val sizes = intArrayOf(1024 * 256, 256, 256 * 7, 7)
+    const val RAW_BYTES = 1056812
 
     fun serialize(weights: List<FloatArray>): String {
-        var totalBytes = 0
-        for (layer in weights) {
-            totalBytes += 4 + (layer.size * 4)
+        require(weights.size == sizes.size)
+        val raw = ByteBuffer.allocate(RAW_BYTES).order(ByteOrder.LITTLE_ENDIAN)
+        weights.forEachIndexed { index, layer ->
+            require(layer.size == sizes[index] && layer.all { it.isFinite() }) { "Invalid tensor $index" }
+            raw.putInt(layer.size * 4)
+            layer.forEach { raw.putFloat(it) }
         }
-
-        val combinedBuffer = ByteBuffer.allocate(totalBytes)
-        combinedBuffer.order(ByteOrder.LITTLE_ENDIAN)
-
-        for (layer in weights) {
-            val layerSizeBytes = layer.size * 4
-            combinedBuffer.putInt(layerSizeBytes)
-            for (value in layer) {
-                combinedBuffer.putFloat(value)
-            }
-        }
-
-        val combinedArray = combinedBuffer.array()
-
         val deflater = Deflater()
-        deflater.setInput(combinedArray)
-        deflater.finish()
-
-        val compressedBuffer = ByteArray(combinedArray.size + 1024)
-        val compressedSize = deflater.deflate(compressedBuffer)
-        deflater.end()
-
-        val finalCompressed = compressedBuffer.copyOfRange(0, compressedSize)
-        return Base64.encodeToString(finalCompressed, Base64.NO_WRAP)
+        try {
+            deflater.setInput(raw.array())
+            deflater.finish()
+            val compressed = ByteArrayOutputStream()
+            val buffer = ByteArray(8192)
+            while (!deflater.finished()) compressed.write(buffer, 0, deflater.deflate(buffer))
+            return Base64.getEncoder().encodeToString(compressed.toByteArray())
+        } finally {
+            deflater.end()
+        }
     }
 
     fun deserialize(encoded: String): List<FloatArray> {
-        val compressed = Base64.decode(encoded, Base64.NO_WRAP)
-
+        require(encoded.length <= 2 * RAW_BYTES) { "Weight payload is too large" }
+        val compressed = Base64.getDecoder().decode(encoded)
         val inflater = Inflater()
-        inflater.setInput(compressed)
-
-        val maxDecompressed = 1024 * 1024 * 5 // Deliberate upper bound for the head-only contract.
-        val decompressed = ByteArray(maxDecompressed)
-        val decompressedSize = inflater.inflate(decompressed)
-        inflater.end()
-        require(decompressedSize > 0) { "Weight payload did not decompress" }
-
-        val byteBuffer = ByteBuffer.wrap(decompressed, 0, decompressedSize)
-        byteBuffer.order(ByteOrder.LITTLE_ENDIAN)
-
-        val result = mutableListOf<FloatArray>()
-        // FGT v1 has exactly four schema-ordered head tensors: w1, b1, w2, b2.
-        for (i in 0 until 4) {
-            require(byteBuffer.remaining() >= 4) { "Missing length prefix for tensor $i" }
-            val sizeInBytes = byteBuffer.getInt()
-            require(sizeInBytes >= 0 && sizeInBytes % 4 == 0) { "Invalid tensor length for tensor $i" }
-            require(byteBuffer.remaining() >= sizeInBytes) { "Truncated tensor payload for tensor $i" }
-            val numFloats = sizeInBytes / 4
-            val floatArray = FloatArray(numFloats)
-            for (j in 0 until numFloats) {
-                floatArray[j] = byteBuffer.getFloat()
+        val raw = ByteArray(RAW_BYTES + 1)
+        var count = 0
+        try {
+            inflater.setInput(compressed)
+            while (!inflater.finished() && count < raw.size) {
+                val n = inflater.inflate(raw, count, raw.size - count)
+                require(n > 0 || inflater.finished()) { "Truncated or unsupported compressed stream" }
+                count += n
             }
-            result.add(floatArray)
+            require(count == RAW_BYTES && inflater.finished() && inflater.remaining == 0) {
+                "Invalid head size or trailing compressed data"
+            }
+        } finally {
+            inflater.end()
         }
-        require(byteBuffer.remaining() == 0) { "Unexpected trailing bytes in weight payload" }
-        return result
+        val input = ByteBuffer.wrap(raw, 0, count).order(ByteOrder.LITTLE_ENDIAN)
+        return sizes.mapIndexed { index, size ->
+            require(input.int == size * 4) { "Tensor $index shape differs from the seven-parent contract" }
+            FloatArray(size) { input.float }.also { layer ->
+                require(layer.all { it.isFinite() }) { "Non-finite tensor $index" }
+            }
+        }
     }
 }

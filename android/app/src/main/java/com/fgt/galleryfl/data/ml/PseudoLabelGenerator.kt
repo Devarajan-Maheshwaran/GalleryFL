@@ -20,10 +20,8 @@ class PseudoLabelGenerator(
         biasOffsets: FloatArray = FloatArray(TaxonomyConfig.NUM_CLASSES),
     ): PseudoLabel? {
         val probabilities = classificationHead.forward(features, biasOffsets)
-        val bestClass = probabilities.indices.maxByOrNull { probabilities[it] } ?: return null
-        val classGate = thresholdResolver.getThresholdForClass(bestClass)
-        val requiredConfidence = maxOf(minimumConfidence, classGate)
-        if (probabilities[bestClass] < requiredConfidence) return null
+        val thresholds = thresholdResolver.getThresholdsForAllClasses(probabilities.size)
+        val bestClass = ClassificationPolicy.select(probabilities, thresholds, minimumConfidence) ?: return null
         val targets = FloatArray(TaxonomyConfig.NUM_CLASSES)
         targets[bestClass] = 1f
         return PseudoLabel(targets, bestClass, probabilities[bestClass])

@@ -11,6 +11,7 @@ const PALETTE = {
   secondary: getCSS('--secondary', '#8b7fe8'),
   amber: getCSS('--amber', '#f5a623'),
   success: getCSS('--success', '#16b87a'),
+  error: '#b91c1c',
   text: getCSS('--text-secondary', 'rgba(42,27,46,0.62)'),
   textStrong: getCSS('--text-primary', '#2a1b2e'),
   grid: 'rgba(42,27,46,0.08)',
@@ -22,6 +23,11 @@ function getCSS(name, fallback) {
 }
 
 let ws;
+let authorized = false;
+function escapeHTML(value) {
+  return String(value ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+}
+
 let clients = {};
 let isTraining = false;
 let accessCodeValue = '';
@@ -63,22 +69,19 @@ function drawLine(canvas, labels, values, opts) {
   const n = values.length;
   const xFor = i => padL + (n <= 1 ? cw / 2 : cw * i / (n - 1));
   const yFor = v => padT + ch * (1 - (v - yMin) / (yMax - yMin));
-  // area fill
-  const grad = ctx.createLinearGradient(0, padT, 0, padT + ch);
-  grad.addColorStop(0, opts.fill || PALETTE.primarySoft);
-  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  // Missing validation is a gap, not a zero or an interpolated success.
   ctx.beginPath();
-  ctx.moveTo(xFor(0), yFor(values[0]));
-  for (let i = 1; i < n; i++) ctx.lineTo(xFor(i), yFor(values[i]));
-  ctx.lineTo(xFor(n - 1), padT + ch); ctx.lineTo(xFor(0), padT + ch); ctx.closePath();
-  ctx.fillStyle = grad; ctx.fill();
-  // line
-  ctx.beginPath(); ctx.moveTo(xFor(0), yFor(values[0]));
-  for (let i = 1; i < n; i++) ctx.lineTo(xFor(i), yFor(values[i]));
+  let drawing = false;
+  values.forEach((v, i) => {
+    if (!Number.isFinite(v)) { drawing = false; return; }
+    if (!drawing) ctx.moveTo(xFor(i), yFor(v)); else ctx.lineTo(xFor(i), yFor(v));
+    drawing = true;
+  });
   ctx.strokeStyle = opts.color || PALETTE.primary; ctx.lineWidth = 2.5; ctx.stroke();
-  // points
   ctx.fillStyle = opts.color || PALETTE.primary;
-  for (let i = 0; i < n; i++) { ctx.beginPath(); ctx.arc(xFor(i), yFor(values[i]), 3, 0, Math.PI * 2); ctx.fill(); }
+  values.forEach((v, i) => {
+    if (Number.isFinite(v)) { ctx.beginPath(); ctx.arc(xFor(i), yFor(v), 3, 0, Math.PI * 2); ctx.fill(); }
+  });
   // x labels (first / last / mid)
   ctx.fillStyle = PALETTE.text;
   const ticks = n <= 6 ? labels : [labels[0], labels[Math.floor(n / 2)], labels[n - 1]];
@@ -159,7 +162,7 @@ function roundRect(ctx, x, y, w, h, r) {
 
 function renderAllCharts() {
   drawLine(document.getElementById('accChart'), store.roundLabels, store.acc, { color: PALETTE.primary, fill: PALETTE.primarySoft, yMin: 0, yMax: 1 });
-  drawLine(document.getElementById('lossChart'), store.roundLabels, store.loss, { color: PALETTE.amber, fill: 'rgba(245,166,35,0.12)', yMin: 0, yMax: 1 });
+  drawLine(document.getElementById('lossChart'), store.roundLabels, store.loss, { color: PALETTE.amber, fill: 'rgba(245,166,35,0.12)', yMin: 0, yMax: Math.max(1, ...store.loss.filter(Number.isFinite).map(v => Math.ceil(v * 12) / 10)) });
   if (window.__cmp) {
     drawGroupedBars(document.getElementById('comparisonChart'), window.__cmp.categories, [
       { label: 'Baseline', data: window.__cmp.baseline, color: 'rgba(42,27,46,0.18)' },
@@ -173,15 +176,20 @@ function renderAllCharts() {
 
 /* ---------------- WebSocket ---------------- */
 function connectWS() {
+  if (!authorized || (ws && [WebSocket.OPEN, WebSocket.CONNECTING].includes(ws.readyState))) return;
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
   ws = new WebSocket(`${proto}//${location.host}/ws/feed?client_id=dashboard`);
   ws.onopen = () => { setWs(true); };
-  ws.onclose = () => { setWs(false); setTimeout(connectWS, 3000); };
+  ws.onclose = e => {
+    setWs(false);
+    if (e.code === 1008 || e.code === 4001) { authorized = false; document.getElementById('dashboard-login').hidden = false; }
+    else if (authorized) setTimeout(connectWS, 3000);
+  };
   ws.onmessage = (e) => { try { const m = JSON.parse(e.data); route(m.type, m.data); } catch (_) {} };
 }
 function setWs(up) {
   document.getElementById('ws-dot').style.background = up ? PALETTE.success : PALETTE.error;
-  document.getElementById('ws-text').innerText = up ? 'Connected' : 'Reconnecting…';
+  document.getElementById('ws-text').innerText = up ? 'Connected' : (authorized ? 'Reconnecting…' : 'Enter access code');
 }
 function route(type, data) {
   switch (type) {
@@ -208,10 +216,10 @@ function onRoundStart(d) {
   setInputsDisabled(true);
 }
 function onRoundComplete(d) {
-  store.roundLabels.push(`R${d.round}`); store.acc.push(d.global_accuracy); store.loss.push(d.global_loss);
+  store.roundLabels.push(`R${d.round}`); store.acc.push(d.global_macro_f1); store.loss.push(d.global_loss);
   if (store.roundLabels.length > 50) { store.roundLabels.shift(); store.acc.shift(); store.loss.shift(); }
   renderAllCharts(); refreshLeaderboard(); refreshStatus(); refreshComparison();
-  toast(`Round ${d.round} complete · loss ${d.global_loss.toFixed(3)}`, 'success');
+  toast(`Round ${d.round}: ${d.decision || 'complete'} · ${Number.isFinite(d.global_loss) ? 'CE ' + d.global_loss.toFixed(3) : 'validation unavailable'}`, d.accepted ? 'success' : 'error');
 }
 function onTrainingComplete(d) {
   isTraining = false;
@@ -241,8 +249,8 @@ function renderClients() {
     const c = clients[id];
     const el = document.createElement('div');
     el.className = 'client'; el.id = `client-${id}`;
-    el.innerHTML = `<div class="client__avatar">${(c.nickname || '?').slice(0, 1).toUpperCase()}</div>
-      <div><div class="client__name">${c.nickname || id.slice(0, 8)}</div><div class="client__meta">${c.device_model || 'device'}</div></div>
+    el.innerHTML = `<div class="client__avatar">${escapeHTML((c.nickname || '?').slice(0, 1).toUpperCase())}</div>
+      <div><div class="client__name">${escapeHTML(c.nickname || id.slice(0, 8))}</div><div class="client__meta">${escapeHTML(c.device_model || 'device')}</div></div>
       <div class="client__status"><span class="nav__dot" style="background:${PALETTE.success};margin:0;"></span>online</div>`;
     list.appendChild(el);
   });
@@ -265,6 +273,11 @@ async function refreshStatus() {
     document.getElementById('registered-count').innerText = d.registered_clients;
     document.getElementById('param-count').innerText = fmt(d.total_parameters);
     document.getElementById('round-num').innerText = d.current_round;
+    isTraining = d.is_training;
+    document.getElementById('btn-start').style.display = isTraining ? 'none' : '';
+    document.getElementById('btn-stop').style.display = isTraining ? '' : 'none';
+    document.getElementById('phase-text').innerText = isTraining ? `Training · R${d.current_round}` : 'Idle';
+    setInputsDisabled(isTraining);
     if (accessCodeValue !== d.access_code) { accessCodeValue = d.access_code || ''; renderCode(); }
     const addr = d.server_address || (d.access_code && d.access_code.includes('@') ? d.access_code.split('@')[0] : null);
     if (addr) document.getElementById('lan-ip').innerText = addr;
@@ -278,18 +291,20 @@ async function refreshConfig() {
     const c = await r.json();
     const rows = [
       ['Aggregation', c.aggregation],
-      ['Local DP / round', `ε = ${c.dp_epsilon_per_round}, δ = ${c.dp_delta_per_round}`],
-      ['Example Gradient Clip', `L2 norm ≤ ${c.max_grad_norm}`],
+      ['Configured parameter budget / round', c.dp_enabled ? `ε = ${c.dp_epsilon_per_round}, δ = ${c.dp_delta_per_round}` : 'NO NOISE (epsilon 0 disables DP)'],
+      ['Fixed example gradient clip', `L2 norm ≤ ${c.max_grad_norm}`],
       ['Client Delta Clip', `L2 norm ≤ ${c.server_delta_clip_norm}`],
       ['Learning Rate', String(c.learning_rate)],
       ['FedProx μ', String(c.mu)],
       ['Pseudo-label Gate', `confidence ≥ ${c.pseudo_label_threshold}, weight ${c.pseudo_label_weight}`],
       ['Unlabelled Commit Gate', `macro-F1 gain ≥ ${c.min_unlabeled_f1_improvement}`],
+      ['Privacy scope', c.privacy_scope],
+      ['Mechanism', c.dp_mechanism],
     ];
-    const mk = arr => arr.map(([k, v]) => `<div class="priv__row"><span class="priv__k">${k}</span><span class="priv__v">${v}</span></div>`).join('');
+    const mk = arr => arr.map(([k, v]) => `<div class="priv__row"><span class="priv__k">${escapeHTML(k)}</span><span class="priv__v">${escapeHTML(v)}</span></div>`).join('');
     document.getElementById('privacy-config').innerHTML = mk(rows);
     document.getElementById('privacy-rows').innerHTML = mk(rows);
-    document.getElementById('agg-hint').innerText = `Aggregation: ${c.aggregation} · local DP ε=${c.dp_epsilon_per_round}/round`;
+    document.getElementById('agg-hint').innerText = `Aggregation: ${c.aggregation} · configured ε=${c.dp_epsilon_per_round}/round (parameter vector only)`;
   } catch (e) {}
 }
 async function refreshLeaderboard() {
@@ -300,7 +315,7 @@ async function refreshLeaderboard() {
     const state = document.getElementById('leaderboard-state');
     if (!d.leaderboard || !d.leaderboard.length) { state.style.display = ''; tb.innerHTML = ''; return; }
     state.style.display = 'none';
-    tb.innerHTML = d.leaderboard.map((c, i) => `<tr class="${i === 0 ? 'rank-1' : ''}"><td>${i + 1}</td><td>${c.nickname || c.client_id.slice(0, 8)}</td><td class="mono">${c.images}</td><td class="mono">${c.rounds}</td><td class="mono">${c.score}</td><td class="mono">${c.epsilon}</td></tr>`).join('');
+    tb.innerHTML = d.leaderboard.map((c, i) => `<tr class="${i === 0 ? 'rank-1' : ''}"><td>${i + 1}</td><td>${escapeHTML(c.nickname || c.client_id.slice(0, 8))}</td><td class="mono">${c.images}</td><td class="mono">${c.rounds}</td><td class="mono">${c.score}</td><td class="mono">${c.epsilon}</td></tr>`).join('');
   } catch (e) {}
 }
 async function refreshComparison() {
@@ -308,12 +323,13 @@ async function refreshComparison() {
     const r = await fetch('/api/metrics/comparison');
     const d = await r.json();
     if (!d.categories || !d.categories.length) return;
-    window.__cmp = { categories: d.categories, baseline: d.baseline, federated: d.federated };
-    window.__f1 = { labels: d.categories, data: d.federated };
+    window.__cmp = d.evaluated ? { categories: d.categories, baseline: d.baseline, federated: d.federated } : null;
+    window.__f1 = d.evaluated ? { labels: d.categories, data: d.federated } : null;
+    if (!d.evaluated) { prep(document.getElementById('comparisonChart')); prep(document.getElementById('f1Chart')); }
     renderAllCharts();
     const note = document.getElementById('comparison-note');
     if (d.evaluated === false) { note.textContent = 'Awaiting server-side evaluation — run a session to populate FL vs. baseline.'; note.className = 'card__hint'; }
-    else { note.textContent = 'Per-category F1: federated model vs. pre-trained baseline.'; note.className = 'card__hint'; }
+    else { note.textContent = 'Per-category F1 on the repeated-selection legacy proxy cache, not a gallery test.'; note.className = 'card__hint'; }
   } catch (e) {}
 }
 async function refreshTaxonomy() {
@@ -326,8 +342,8 @@ async function refreshTaxonomy() {
     let total = 0;
     wrap.innerHTML = cats.map(cat => {
       total += (cat.children || []).length;
-      const chips = (cat.children || []).map(t => `<span class="chip chip--n">${t}</span>`).join('');
-      return `<div class="tax__cat"><div class="tax__cat-head"><span class="tax__cat-name">${cat.name}</span><span class="badge badge--muted">${(cat.children || []).length}</span></div><div class="tax__chips">${chips}</div></div>`;
+      const chips = (cat.children || []).map(t => `<span class="chip chip--n">${escapeHTML(t)}</span>`).join('');
+      return `<div class="tax__cat"><div class="tax__cat-head"><span class="tax__cat-name">${escapeHTML(cat.name)}</span><span class="badge badge--muted">${(cat.children || []).length}</span></div><div class="tax__chips">${chips}</div></div>`;
     }).join('');
     document.getElementById('tax-hint').innerText = `Live from server · ${cats.length} categories · ${total} tags`;
   } catch (e) { wrap.innerHTML = `<div class="state"><div class="state__title">Could not load taxonomy</div></div>`; }
@@ -348,7 +364,7 @@ async function refreshDemand() {
     }
     wrap.innerHTML = trend.map(t => `
       <div class="demand__row">
-        <div class="demand__tag">${String(t.tag).replace(/_/g, ' ')}</div>
+        <div class="demand__tag">${escapeHTML(String(t.tag).replace(/_/g, ' '))}</div>
         <div class="demand__track"><div class="demand__fill" style="width:${(t.weight * 100).toFixed(1)}%"></div></div>
         <div class="demand__val">${(t.weight * 100).toFixed(0)}%</div>
       </div>`).join('');
@@ -364,7 +380,8 @@ async function loadHistory() {
     const r = await fetch('/api/metrics/history');
     const d = await r.json();
     if (d.history && d.history.length) {
-      d.history.forEach(h => { store.roundLabels.push(`R${h.round}`); store.acc.push(h.global_accuracy); store.loss.push(h.global_loss); });
+      store.roundLabels = []; store.acc = []; store.loss = [];
+      d.history.forEach(h => { store.roundLabels.push(`R${h.round}`); store.acc.push(h.global_macro_f1); store.loss.push(h.global_loss); });
       document.getElementById('btn-export-model').disabled = false;
       document.getElementById('btn-export-report').disabled = false;
       renderAllCharts(); refreshComparison();
@@ -378,17 +395,20 @@ async function startTraining() {
   const body = {
     min_clients: parseInt(document.getElementById('inp-min-clients').value) || 2,
     max_rounds: parseInt(document.getElementById('inp-max-rounds').value) || 10,
-    local_epochs: parseInt(document.getElementById('inp-local-epochs').value) || 3,
+    local_epochs: parseInt(document.getElementById('inp-local-epochs').value) || 1,
   };
   try {
     const r = await fetch('/api/training/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     const d = await r.json();
-    if (d.status !== 'started') { toast(`Start: ${d.status}`, 'error'); document.getElementById('phase-badge').innerText = d.status; }
+    if (d.status !== 'started') { toast(`Start: ${d.detail || d.status}`, 'error'); document.getElementById('phase-badge').innerText = d.status || 'Not started'; }
     else toast('Training started', 'success');
   } catch (e) { toast('Could not start training', 'error'); }
 }
 async function stopTraining() {
-  try { await fetch('/api/training/stop', { method: 'POST' }); toast('Stop requested', 'success'); } catch (e) {}
+  try {
+    const response = await fetch('/api/training/stop', { method: 'POST' });
+    toast(response.ok ? 'Stop requested' : 'Unlock the dashboard before stopping training', response.ok ? 'success' : 'error');
+  } catch (e) { toast('Stop request failed', 'error'); }
 }
 
 /* ---------------- Token / access code ---------------- */
@@ -422,7 +442,9 @@ async function regenerateCode() {
     const d = await r.json();
     if (d.access_code) {
       accessCodeValue = d.access_code; codeVisible = false; renderCode();
-      clients = {}; renderClients(); refreshStatus(); refreshLeaderboard();
+      clients = {}; renderClients(); authorized = true;
+      if (ws) { ws.onclose = null; ws.close(); ws = null; }
+      connectWS(); refreshStatus(); refreshLeaderboard();
       toast('Access code regenerated — clients revoked', 'success');
     }
   } catch (e) { toast('Regenerate failed', 'error'); }
@@ -471,10 +493,32 @@ function initNav() {
   document.querySelectorAll('.main > section').forEach(s => obs.observe(s));
 }
 
+async function restoreDashboardSession() {
+  const response = await fetch('/api/metrics/summary');
+  authorized = response.ok;
+  document.getElementById('dashboard-login').hidden = authorized;
+  if (authorized) {
+    connectWS(); refreshStatus(); refreshLeaderboard(); refreshComparison(); refreshDemand(); loadHistory();
+    document.getElementById('btn-export-model').disabled = false;
+    document.getElementById('btn-export-report').disabled = false;
+  }
+  setWs(false);
+}
+async function loginDashboard(event) {
+  event.preventDefault();
+  const input = document.getElementById('dashboard-token');
+  const token = input.value.trim().split('@').pop();
+  const response = await fetch('/api/dashboard/session', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token }),
+  });
+  if (!response.ok) { toast('Invalid access code. Read it from the server console.', 'error'); return; }
+  input.value = '';
+  await restoreDashboardSession();
+}
+
 /* ---------------- Boot ---------------- */
 document.addEventListener('DOMContentLoaded', () => {
-  connectWS();
-  refreshStatus(); refreshConfig(); refreshLeaderboard(); refreshComparison(); refreshTaxonomy(); refreshDemand(); loadHistory();
+  refreshStatus(); refreshConfig(); refreshTaxonomy(); restoreDashboardSession();
   window.addEventListener('resize', renderAllCharts);
 
   document.getElementById('btn-start').addEventListener('click', startTraining);
@@ -483,12 +527,13 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('btn-toggle-code').addEventListener('click', () => { codeVisible = !codeVisible; renderCode(); document.getElementById('btn-toggle-code').textContent = codeVisible ? 'Hide' : 'Show'; });
   document.getElementById('btn-regenerate-code').addEventListener('click', regenerateCode);
 
-  document.getElementById('btn-export-model').addEventListener('click', () => showExportModal('/api/export/model', 'Export the latest aggregated global model weights (TFLite)? This can be deployed to clients.'));
+  document.getElementById('btn-export-model').addEventListener('click', () => showExportModal('/api/export/bundle', 'Download the learned NPZ head with the unchanged TFLite backbone, schema and thresholds? This is not a newly trained TFLite file.'));
   document.getElementById('btn-export-report').addEventListener('click', () => showExportModal('/api/export/report', 'Download the training session metrics report (JSON)? It contains cumulative participant data.'));
   document.getElementById('modal-cancel-btn').addEventListener('click', hideExportModal);
   document.getElementById('modal-confirm-btn').addEventListener('click', () => { if (pendingExport) window.open(pendingExport, '_blank'); hideExportModal(); });
 
+  document.getElementById('dashboard-login').addEventListener('submit', loginDashboard);
   initNav();
   setInterval(refreshStatus, 5000);
-  setInterval(refreshDemand, 5000);
+  setInterval(() => { if (authorized) refreshDemand(); }, 5000);
 });

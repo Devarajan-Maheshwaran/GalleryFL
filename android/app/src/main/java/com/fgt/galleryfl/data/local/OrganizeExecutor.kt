@@ -2,164 +2,94 @@ package com.fgt.galleryfl.data.local
 
 import android.content.Context
 import android.net.Uri
-import com.fgt.galleryfl.data.ml.ClassificationHead
-import com.fgt.galleryfl.data.ml.FeatureExtractor
-import com.fgt.galleryfl.data.ml.ThresholdResolver
+import com.fgt.galleryfl.data.taxonomy.TaxonomyConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
-/**
- * Executes the "Organize gallery" action end-to-end and supports Undo.
- *
- * Flow:
- *   1. Extract features for on-device images.
- *   2. Ask [OrganizeGalleryUseCase] which tag folders would be created.
- *   3. For each folder, copy the matched photos into Pictures/FGT/<tag>
- *      ([AlbumCreator]) and write the predicted tag(s) into each photo's EXIF
- *      user-comment ([ExifTagWriter]).
- *   4. Persist an operation log ([AppDatabase]) so the whole batch can be
- *      reverted with [undoLast].
- *
- * All four building blocks requested for the UI wiring
- * (AlbumCreator / ExifTagWriter / OrganizeGalleryUseCase / AppDatabase) are
- * used here; MainActivity only triggers it and reflects status.
+/** Copy only user-confirmed categories, not a second inconsistent inference pass.
+ * Originals are never modified. Android may redact location EXIF in streams.
+ * Journal newly inserted targets before publication; Undo retains failures.
  */
 class OrganizeExecutor(
     private val context: Context,
-    private val featureExtractor: FeatureExtractor,
-    private val feedbackStore: FeedbackStore,
     private val albumCreator: AlbumCreator,
-    private val exifTagWriter: ExifTagWriter,
-    private val db: AppDatabase
+    private val db: AppDatabase,
 ) {
-    suspend fun organize(activeWeights: List<FloatArray>): OrganizeOutcome = withContext(Dispatchers.IO) {
-        val numClasses = activeWeights[2].size / 256
-        val head = ClassificationHead(numClasses)
-        head.setWeightsFlat(activeWeights)
-        val resolver = ThresholdResolver(feedbackStore)
-        val useCase = OrganizeGalleryUseCase(head, resolver, feedbackStore)
-
-        val repo = GalleryRepository(context)
-        val images = repo.fetchRecentImages(limit = 500)
-        val loaded = images.mapNotNull { img ->
-            repo.loadBitmap(img.uri)?.let { bmp -> img to bmp }
-        }
-        val valid = loaded.map { it.first }
-        val features = loaded.map { (_, bmp) -> featureExtractor.extractFeatures(bmp).projection }
-
-        val predictions = valid.mapIndexed { i, img ->
-            ImagePrediction(img.id.toString(), features[i])
-        }
-        val summaries = useCase.previewFolderCreation(predictions)
-
+    suspend fun organize(albums: List<GalleryAlbum>): OrganizeOutcome = withContext(Dispatchers.IO) {
         val folders = mutableListOf<OpFolder>()
-        val tagsByImage = mutableMapOf<Long, MutableList<TagResult>>()
-
-        for (summary in summaries) {
-            if (summary.assignedImages.isEmpty()) continue
-            val category = summary.folderPath.substringBefore("/")
-            val tag = summary.folderPath.substringAfter("/")
-            val matched = valid.filter { it.id.toString() in summary.assignedImages }
-
-            val album: AlbumResult = albumCreator.createTagAlbum(tag, matched.map { it.uri })
-            folders.add(
-                OpFolder(
-                    tag = tag,
-                    folderPath = summary.folderPath,
-                    copiedCount = album.copiedCount,
-                    newUris = album.newUris.map { it.toString() }
-                )
-            )
-            for (img in matched) {
-                tagsByImage.getOrPut(img.id) { mutableListOf() }
-                    .add(TagResult(category, tag, summary.averageConfidence))
+        val journal = mutableListOf<OpFolder>()
+        var operationId = 0L
+        val timestamp = System.currentTimeMillis()
+        var failedCount = 0
+        val feedback = db.feedbackDao().getAllFeedback().associateBy { it.imageId }
+        for (group in albums) {
+            val category = TaxonomyConfig.modelTags.indexOfFirst { it.name == group.tagName }
+            // The measured legacy head is too weak for trusted file placement.
+            // Virtual suggestions are reviewable, but only explicit confirmations
+            // may create physical category copies.
+            val originals = group.images.filter {
+                !it.isOrganizedCopy && feedback[it.id]?.isConfirmed == true && feedback[it.id]?.classIndex == category
+            }
+            val pendingUris = mutableListOf<String>()
+            val copied = albumCreator.createTagAlbum(group.tagName, originals.map { it.uri }) { target ->
+                pendingUris.add(target.toString())
+                val folder = OpFolder(group.tagName, "Pictures/FGT/${group.tagName}/", pendingUris.size, pendingUris.toList())
+                val previous = journal.indexOfFirst { it.tag == group.tagName }
+                if (previous < 0) journal.add(folder) else journal[previous] = folder
+                operationId = db.operationLogDao().insertLog(OperationLogEntity(
+                    id = operationId, operationType = "organize", timestamp = timestamp,
+                    detailsJson = OpFolder.listToJson(journal),
+                ))
+            }
+            failedCount += copied.failedUris.size
+            if (copied.newUris.isNotEmpty()) {
+                folders.add(OpFolder(group.tagName, copied.albumPath, copied.copiedCount, copied.newUris.map { it.toString() }))
             }
         }
-
-        // Write each photo's full set of predicted tags once (EXIF user-comment
-        // is overwritten, so multiple tags must be written together).
-        for ((imgId, tags) in tagsByImage) {
-            val img = valid.firstOrNull { it.id == imgId } ?: continue
-            exifTagWriter.writeTags(img.uri, tags)
-        }
-
-        if (folders.isNotEmpty()) {
-            val log = OperationLogEntity(
-                operationType = "organize",
-                timestamp = System.currentTimeMillis(),
-                detailsJson = OpFolder.listToJson(folders)
-            )
-            db.operationLogDao().insertLog(log)
-        }
-
-        OrganizeOutcome(folders = folders, totalCopied = folders.sumOf { it.copiedCount })
+        OrganizeOutcome(folders, folders.sumOf { it.copiedCount }, failedCount)
     }
 
     suspend fun undoLast(): Boolean = withContext(Dispatchers.IO) {
-        val log = db.operationLogDao().getLatestLog() ?: return@withContext false
-        val folders = OpFolder.listFromJson(log.detailsJson)
-        for (folder in folders) {
-            for (uriStr in folder.newUris) {
+        val log = db.operationLogDao().getLatestLog() ?: return@withContext true
+        val remaining = OpFolder.listFromJson(log.detailsJson).mapNotNull { folder ->
+            val failed = folder.newUris.filter { value ->
                 try {
-                    context.contentResolver.delete(Uri.parse(uriStr), null, null)
-                } catch (_: Exception) {
-                    // Ignore individual delete failures; best-effort revert.
-                }
+                    val uri = Uri.parse(value)
+                    val deleted = context.contentResolver.delete(uri, null, null)
+                    if (deleted > 0) false else context.contentResolver.query(
+                        uri, arrayOf(android.provider.MediaStore.Images.Media._ID), null, null, null,
+                    )?.use { it.moveToFirst() } ?: true // Unknown is not confirmed deletion.
+                } catch (_: Exception) { true }
             }
+            if (failed.isEmpty()) null else folder.copy(copiedCount = failed.size, newUris = failed)
         }
-        db.operationLogDao().deleteLog(log.id)
-        true
-    }
-
-    suspend fun hasUndoable(): Boolean = withContext(Dispatchers.IO) {
-        db.operationLogDao().getLatestLog() != null
+        if (remaining.isEmpty()) db.operationLogDao().deleteLog(log.id)
+        else db.operationLogDao().insertLog(log.copy(detailsJson = OpFolder.listToJson(remaining)))
+        remaining.isEmpty()
     }
 }
 
-data class OpFolder(
-    val tag: String,
-    val folderPath: String,
-    val copiedCount: Int,
-    val newUris: List<String>
-) {
+data class OpFolder(val tag: String, val folderPath: String, val copiedCount: Int, val newUris: List<String>) {
     companion object {
-        fun listToJson(folders: List<OpFolder>): String {
-            val arr = JSONArray()
-            for (f in folders) {
-                val o = JSONObject()
-                o.put("tag", f.tag)
-                o.put("folderPath", f.folderPath)
-                o.put("copiedCount", f.copiedCount)
-                val uris = JSONArray()
-                f.newUris.forEach { uris.put(it) }
-                o.put("newUris", uris)
-                arr.put(o)
-            }
-            return arr.toString()
-        }
+        fun listToJson(folders: List<OpFolder>): String = JSONArray().apply {
+            folders.forEach { f -> put(JSONObject().apply {
+                put("tag", f.tag); put("folderPath", f.folderPath); put("copiedCount", f.copiedCount)
+                put("newUris", JSONArray(f.newUris))
+            }) }
+        }.toString()
 
         fun listFromJson(json: String): List<OpFolder> {
-            val arr = JSONArray(json)
-            val out = mutableListOf<OpFolder>()
-            for (i in 0 until arr.length()) {
-                val o = arr.getJSONObject(i)
-                val uris = mutableListOf<String>()
-                val u = o.getJSONArray("newUris")
-                for (j in 0 until u.length()) uris.add(u.getString(j))
-                out.add(
-                    OpFolder(
-                        tag = o.getString("tag"),
-                        folderPath = o.getString("folderPath"),
-                        copiedCount = o.getInt("copiedCount"),
-                        newUris = uris
-                    )
-                )
+            val array = JSONArray(json)
+            return (0 until array.length()).map { index ->
+                val row = array.getJSONObject(index)
+                val uris = row.getJSONArray("newUris")
+                OpFolder(row.getString("tag"), row.getString("folderPath"), row.getInt("copiedCount"),
+                    (0 until uris.length()).map { uris.getString(it) })
             }
-            return out
         }
     }
 }
 
-data class OrganizeOutcome(val folders: List<OpFolder>, val totalCopied: Int)
+data class OrganizeOutcome(val folders: List<OpFolder>, val totalCopied: Int, val failedCount: Int = 0)

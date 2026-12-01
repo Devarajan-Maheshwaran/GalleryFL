@@ -1,208 +1,108 @@
 # GalleryFL
 
-GalleryFL is a privacy-oriented Android gallery organizer backed by a local-network federated-learning server. Images remain on Android devices. The server distributes a compact seven-parent classification head, coordinates local fine-tuning, aggregates bounded client updates, and serves a live monitoring dashboard.
+[![Stage 1: Android prototype](https://img.shields.io/badge/Stage_1-Android_prototype-526d82?style=flat-square)](#scope-and-architecture)
+[![Stage 2: cached-feature study](https://img.shields.io/badge/Stage_2-cached--feature_study-287c70?style=flat-square)](#controlled-bofl-results)
+[![License: MIT](https://img.shields.io/badge/Code_license-MIT-64748b?style=flat-square)](LICENSE)
 
-## Current model
+**A two-stage engineering-to-verification project for local photo galleries.**
 
-The deployed classifier predicts exactly seven broad parent categories:
+GalleryFL combines an Android photo gallery and Python coordinator with a separate, controlled Python study of federated low-rank updates. Research informs the design; the recorded experiments show both what works and where it falls short.
 
-1. People
-2. Places
-3. Activities
-4. Objects
-5. Documents
-6. Nature
-7. Events
+## From mobile prototype to controlled verification
 
-Architecture:
+I built the Android application to browse photos locally, suggest broad categories and learn from user corrections without uploading the photos. In earlier informal trials on my phone and friends' phones, connections, local rounds and dashboard updates worked. Categorization was weak, however, and I could not rigorously tell whether global aggregation was improving utility or silently degrading it under fixed noise settings and phone drop-offs. Those trials were functional observations, not a measured convergence study.
 
-```text
-224×224 RGB image
-  → frozen two-output TFLite backbone
-  → 1024-D projection
-  → Dense(256, ReLU)
-  → Dense(7)
-  → softmax / argmax
-```
+That gap motivated Stage 2: a Python harness with explicit low-rank factors, controlled client partitions, replayable delays and injected attacks. **The BOFL results below were computed on cached feature vectors, not on physical phones.** They are newly reproducible repository runs, not a reconstruction of earlier external experiments.
 
-The production head is `server/models/head_weights.npz`. Its held-out COCO-parent-proxy result is:
+## Scope and architecture
 
-- Macro F1: **0.3055**
-- Accuracy: **0.3407**
-- Model version: **2**
+![Separate Stage 1 Android and Python coordinator path, and Stage 2 cached-feature BOFL benchmark path. No BOFL adapter is deployed to the phone.](docs/assets/architecture.svg)
 
-This is above chance and usable as a bootstrap, but it is not a high-accuracy autonomous gallery model. COCO is a weak source for Documents and Events, so those automatic categories are disabled by conservative confidence gates until trusted corrections are collected. GalleryFL is designed to improve cautiously from high-confidence unlabelled photos and, more importantly, explicit user corrections.
-
-## Federated-learning behavior
-
-The runtime implements a custom Android-friendly FL protocol over REST and WebSocket. Flower is used as a reference verifier, not as the production transport.
-
-Each FL round:
-
-1. At least two connected clients receive the global head and round configuration.
-2. Each phone extracts frozen 1024-D features locally.
-3. Explicit corrections become full-weight categorical targets.
-4. Unlabelled photos are used only when confidence exceeds both the global pseudo-label gate and the class-specific gate.
-5. Rejections without a replacement category are excluded because they are not valid single-label targets.
-6. The phone freezes the first dense layer and fine-tunes only `w2/b2` with categorical cross-entropy, FedProx, fixed per-example clipping, and optional Gaussian local DP.
-7. Only weights and aggregate metadata are sent; images never leave the phone.
-8. The server clips each client delta and performs effective-sample-weighted FedAvg. Human labels count fully; pseudo-labels count at reduced weight.
-9. A held-out validation artifact commits a pseudo-label-only round only when it strictly improves macro F1. Human-correction rounds receive only a small fixed baseline tolerance for domain adaptation.
-
-Important limitation: unlabelled data alone cannot reveal a semantic category when the initial model is wrong. Confidence-gated self-training can refine a good boundary but can also reinforce mistakes. The correction picker in Image Detail is therefore the trusted learning signal.
-
-## Verified FL results
-
-Reference tests used Flower 1.32 FedAvg and five strongly Non-IID clients (Dirichlet alpha 0.25). Client labels were hidden during local training; clients used confidence-gated pseudo-labels with local DP.
-
-```text
-Baseline macro F1: 0.299729
-Final macro F1:    0.302369
-Baseline accuracy: 0.326846
-Final accuracy:    0.330872
-Accepted rounds:   5 / 10
-```
-
-A ten-seed re-verification then executed 100 candidate rounds under the same unlabelled Non-IID and DP-enabled conditions. Nine of ten runs finished with positive macro-F1 change; all ten were non-regressing. Mean macro-F1 change was **+0.000885**, mean accuracy change was **+0.000940**, and Flower/project output aggregation differed by at most **5.96e-8**. Without the commit guard, eight of ten runs regressed and mean macro-F1 change was **-0.002542**.
-
-A separate live REST/WebSocket run completed eight rounds with four clients, accepted every submission, advanced model versions, persisted metrics, and broadcast all round events. The production model was restored after the verification run.
-
-These checks prove the implementation and strict improvement gate work on the committed validation domain. They do not guarantee improvement on every private gallery distribution.
-
-## Repository layout
-
-```text
-GalleryFL/
-├── android/                 Android app (Kotlin, Compose, LiteRT, Room)
-├── server/
-│   ├── dashboard/           Browser monitoring UI
-│   ├── models/              Backbone, head, schema, thresholds, validation artifact
-│   ├── main.py              FastAPI endpoints
-│   ├── fl_coordinator.py    Round orchestration and guarded aggregation
-│   ├── fl_math.py           Bounded sample-weighted FedAvg
-│   ├── model_eval.py        Framework-free seven-class evaluation
-│   ├── model_manager.py     Versioned model state and wire serialization
-│   └── security.py          Validation, rate limiting, trust, audit log
-├── README.md
-└── SRS.md
-```
-
-## Public Windows application
-
-The public central aggregator is distributed as one Windows x64 ZIP:
-
-- [Download GalleryFL-Aggregator-Windows-x64.zip](https://github.com/Devarajan-Maheshwaran/GalleryFL/releases/latest/download/GalleryFL-Aggregator-Windows-x64.zip)
-- [Download SHA-256 checksum](https://github.com/Devarajan-Maheshwaran/GalleryFL/releases/latest/download/GalleryFL-Aggregator-Windows-x64.zip.sha256)
-
-Its archive contains the native launcher:
-
-```text
-GalleryFL-Aggregator.exe
-```
-
-Public users do **not** need Python, pip, Android Studio, or the source repository. Download the ZIP, verify its SHA-256, extract it completely, and run the EXE. The console shows the generated access token and remains open while the server is running; the dashboard opens automatically at `http://localhost:8000/dashboard/`.
-
-Persistent configuration, learned model state, backups, metrics, and logs are stored outside the installation folder under:
-
-```text
-%LOCALAPPDATA%\GalleryFL\Aggregator
-```
-
-The package contains the compiled FastAPI coordinator, Python runtime, dashboard, runtime model artifacts, validation guard artifact, sanitized configuration, release metadata, third-party package inventory, internal checksums, and this architecture SRS. It excludes Android source, tests, retraining code, credentials, caches, and development reports.
-
-The Windows build is produced and smoke-tested by `.github/workflows/build-windows-aggregator.yml`. The executable is currently unsigned; users must verify the published SHA-256 before running it.
-
-## Requirements
-
-### Server
-
-- Windows 10/11, Linux, or macOS
-- Python 3.11 or 3.12 recommended
-- Two or more Android clients for a true federated round
-- All devices on the same LAN
-
-### Android
-
-- Android Studio with JDK 21
-- Android SDK Platform 36
-- Android 10/API 29 or newer device
-- USB debugging for command-line installation
-
-## Run the server on Windows PowerShell
-
-```powershell
-Set-Location "C:\path\to\GalleryFL"
-
-py -3.11 -m venv .venv
-Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
-.\.venv\Scripts\Activate.ps1
-
-python -m pip install --upgrade pip
-python -m pip install -r .\server\requirements.txt
-
-Set-Location .\server
-python .\run_server.py
-```
-
-Open the dashboard in another PowerShell window:
-
-```powershell
-Start-Process "http://localhost:8000/dashboard/"
-```
-
-## Build and install Android
-
-```powershell
-Set-Location "C:\path\to\GalleryFL\android"
-
-$env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
-$env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
-$env:Path += ";$env:ANDROID_HOME\platform-tools"
-
-.\gradlew.bat clean assembleDebug
-adb devices
-adb install -r .\app\build\outputs\apk\debug\app-debug.apk
-```
-
-For an emulator, use `http://10.0.2.2:8000`. For a physical phone, use the PC's LAN IPv4 address and the access token shown by the server, for example:
-
-```text
-192.168.1.10:8000@ABCD2345
-```
-
-If Windows Firewall blocks port 8000, run PowerShell as Administrator:
-
-```powershell
-New-NetFirewallRule -DisplayName "GalleryFL Server" -Direction Inbound -Protocol TCP -LocalPort 8000 -Action Allow
-```
-
-## Core API
-
-| Method | Path | Purpose |
+| | Stage 1: On-Device Android + Python Coordinator Prototype | Stage 2: Controlled Python BOFL Verification Harness |
 |---|---|---|
-| `POST` | `/api/register` | Register or resume a client |
-| `GET` | `/api/model/current` | Download a full head or one-version delta |
-| `GET` | `/api/model/schema` | Read the canonical seven-class tensor contract |
-| `POST` | `/api/training/start` | Start an FL session |
-| `POST` | `/api/training/submit-update` | Submit a trained client head |
-| `POST` | `/api/training/skip-update` | Respond when a client has insufficient usable data |
-| `GET` | `/api/training/status` | Session, model, and client status |
-| `GET` | `/api/metrics/history` | Persisted round metrics |
-| `GET` | `/api/metrics/comparison` | Deployment baseline versus current global head |
-| `GET` | `/api/taxonomy` | Parent/leaf taxonomy metadata |
-| `POST` | `/api/taxonomy/signal` | Record local tag-demand signals |
-| `WS` | `/ws/feed` | Heartbeats and round events |
+| Execution | Kotlin/TFLite phone app; Python HTTP/WebSocket coordinator | Single-process Python discrete-event multi-client study |
+| Model | Frozen backbone; MLP head, locally trainable `w2/b2` | Explicit classifier `W0 + B @ A`, rank 4; not the Android MLP |
+| Data | On-device photos and corrections | Existing 4,952-row feature cache; deterministic row splits and non-IID partitions |
+| Coordination | Round/version admission, timeout and validation guards | Immediate unweighted baseline arrivals vs BOFL buffers and staleness weights |
+| Noise and filtering | Fixed clipping; optional Gaussian noise; schema/norm and aggregate-validation checks | Seeded Gaussian perturbations; adaptive clipping; lightweight cosine/norm/validation gate |
+| Evidence boundary | Informal earlier phone trials; current CPU/API/JVM checks | Internal cache experiment with attack labels for scoring; no phone or wireless-network benchmark |
 
-Authenticated POST requests use `X-FGT-Token`.
+The reproduced **Stage 1 cache baseline is 34.07% accuracy and 0.3055 macro F1**. Current confidence gates give **60.04% selective accuracy at 11.07% coverage**, leaving most images unclassified. These [cache measurements](results/artifact_evaluation.json) are not representative phone accuracy. Saved corrections remain authoritative, and only confirmed categories create folder copies; originals are not rewritten.
 
-## Privacy and security boundaries
+## Research basis and experimental design
 
-- Images and extracted gallery metadata stay on the device.
-- The backbone is frozen; only the small output layer is locally optimized.
-- Per-example gradients are clipped to a fixed public bound.
-- If epsilon is positive, Gaussian noise is added with conservative per-round budget composition.
-- Client deltas are bounded again at the server.
-- Shapes, versions, finite values, duplicate updates, stale rounds, and anomalous norms are validated.
-- The server still receives individual DP-protected updates. Cryptographic secure aggregation is **not** implemented and must not be claimed.
+- **FFA-LoRA-inspired freezing:** a shared frozen A removes the bilinear factor-averaging discrepancy. Here it is tested on a cached-feature classifier, not claimed as a full reproduction of the language-model paper.
+- **FedBuff-inspired buffering:** only BOFL waits for four arrivals and applies `w(tau) = (1 + tau)^(-alpha)` to stale deltas. Both baselines are unbuffered: immediately average current-server and arriving stale-client factors equally, with no lag weight or gate. This is not a full FedBuff protocol implementation.
+- **Lightweight admission, not FLAME:** BOFL combines a historical/reference-direction cosine check, a norm limit and validation-loss non-degradation. It does not implement FLAME's clustering. ALIE is an attack: this study uses an explicitly oracle-assisted, mean-plus-standard-deviation variant, plus scaling and sign-flip attacks.
 
-See `SRS.md` for the full architecture, algorithms, requirements, data contracts, and acceptance criteria.
+[Equations, settings, literature references and metric definitions](docs/SRS.md#11-stage-2-controlled-bofl-verification).
+
+## Controlled BOFL results
+
+One fixed seed (`2026`), eight simulated clients and 96 jobs per arm. The baselines make 96 immediate server updates; BOFL makes 24 four-arrival buffer updates. Curves use the common processed-arrival budget, not unequal round counts. All arms share the same splits, job schedule and underlying B-noise random streams. A common frozen `W0` is fitted on a train-only warm-start subset. The split is 2,968 train / 991 validation / 993 test rows; 592 train rows warm-start `W0`, and the other 2,376 are partitioned across clients.
+
+The table is generated directly from [the CSV](results/bofl_ablation_metrics.csv); full-precision trajectories and decisions are in [the JSON trace](results/bofl_trace.json). Accuracy and rejection rates are fractions. `max E_cross` is the maximum actual-aggregation Frobenius gap (server/client pair for baselines, four rebased endpoints for BOFL); the noise ratio measures effective classifier-space noise relative to the same-step clipped clean update, not a privacy budget.
+
+<!-- BOFL_RESULTS_START -->
+
+| Arm | Test acc. | Macro F1 | max E_cross | Noise ratio | Attack TPR | Honest FPR | Val. loss |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| FedLoRA-Naive | 0.287009 | 0.25245 | 0.226436 | 4.21375 | 0 | 0 | 2.78663 |
+| FFA-LoRA Baseline | 0.281974 | 0.243964 | 4.71377e-17 | 2.70887 | 0 | 0 | 2.73301 |
+| BOFL-Buffered-Gated | 0.282981 | 0.242133 | 2.36215e-17 | 2.60562 | 0.769231 | 0.642857 | 2.73182 |
+
+<!-- BOFL_RESULTS_END -->
+
+**Interpretation:** freezing A eliminates the aggregation discrepancy to numerical precision, but does not guarantee better learning. In this run BOFL does **not** beat the naive arm on test macro F1. Its gate rejects 20 of 26 injected attacks **and 45 of 70 honest updates**. The false rejection rate is a serious limitation, not evidence of a deployable poisoning defense. No favorable seed or hyperparameter search was used to replace this outcome.
+
+![Measured validation loss, test macro F1 and factor-aggregation error across the three arms.](docs/assets/bofl_convergence_and_crossterm.svg)
+
+![Measured honest and attack admission counts, per-type rejection rates and observed staleness weights.](docs/assets/bofl_gate_diagnostics.svg)
+
+Stage 2 uses a different classifier and internal split, so its accuracy is not directly comparable to the Stage 1 MLP baseline. The cache lacks raw-image/group/preprocessing provenance and has prior selection use. Row-wise splitting does not establish independent people/events or a new gallery benchmark. Test curves are observed over a fixed run, not used by the gate or for early stopping. The three-arm comparison combines several mechanisms; it does not isolate each BOFL component's causal contribution. It is one seeded run, not multi-seed statistical evidence.
+
+## Reproduce Stage 2
+
+Use Python 3.11 and an activated virtual environment, from the repository root:
+
+```bash
+python -m pip install -r requirements-dev.txt
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 python -m experiments.bofl_benchmark --output-dir results --plots-dir docs/assets
+python -m pytest -q
+```
+
+The benchmark needs no downloads, GPU, running coordinator or phone. It performs real local gradient computation and aggregation over the existing cache. The reproduction test runs the command in a temporary output directory and compares the CSV within the documented numeric tolerance. [Full setup and verification commands](docs/SRS.md#10-source-setup-and-reproduction).
+
+To regenerate the figures and this table from existing logs:
+
+```bash
+python -m experiments.bofl_plots --results-dir results --assets-dir docs/assets --update-readme README.md
+```
+
+## Run Stage 1
+
+```bash
+python -m pip install -r server/requirements.txt
+python server/run_server.py
+```
+
+Open `http://localhost:8000/dashboard/` and enter the private console access code. A phone on the same trusted LAN connects with `PC_LAN_IP:8000@TOKEN`. Open `android/` with SDK Platform 36 and JDK 21 to build the app. The current revision has not been APK/device-tested or rebuilt on Windows; the existing Windows ZIP predates these changes.
+
+`legacy_double_normalization_v1` and the existing head pairing are preserved. Stage 2 does not modify, export or deploy its low-rank adapter to Android. On-device LoRA backpropagation, measured wireless traces and representative gallery evaluation remain future work.
+
+## Privacy, licensing and project layout
+
+Photos are not uploaded by the Stage 1 learning path, but the coordinator sees individual updates, counts and local metrics. There is no secure aggregation or full-protocol privacy guarantee. Use a trusted LAN or TLS. Stage 2 uses **publicly seeded noise and diagnostic traces for replay**, not a private deployment. Its adaptive bound is post-processing of admitted noisy payloads, not an unaccounted private-gradient quantile.
+
+Project source is [MIT licensed](LICENSE). This does **not** relicense third-party images, model artifacts or dependencies. Preserve [image-specific attribution](tests/fixtures/smoke_images.json), bundled dependency notices and the [model/data provenance limitations](docs/SRS.md#12-licensing-and-third-party-materials).
+
+```text
+android/       Stage 1 phone application
+server/        Stage 1 coordinator, dashboard and unchanged model artifacts
+experiments/   Stage 2 BOFL harness, plots and separate offline head tools
+scripts/       Repeatable engineering verification
+results/       Measured CSV, round trace and verification reports
+tests/         Regression tests, fixture provenance and Kotlin harnesses
+docs/          Specification and local SVG illustrations
+scratch/       Ignored temporary work; kept empty after verification
+```

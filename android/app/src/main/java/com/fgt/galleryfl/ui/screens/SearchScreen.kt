@@ -40,8 +40,12 @@ fun SearchScreen(
     var query by remember { mutableStateOf("") }
 
     val suggestions = smartAlbums.map { it.tagName }.distinct()
-    val matchedAlbum = smartAlbums.firstOrNull { it.tagName.equals(query.trim(), ignoreCase = true) }
-    val displayed = if (matchedAlbum != null) matchedAlbum.images else photos
+    val normalized = query.trim()
+    val matchingIds = smartAlbums.filter { it.tagName.contains(normalized, ignoreCase = true) }
+        .flatMap { it.images }.map { it.id }.toSet()
+    val displayed = if (normalized.isBlank()) photos else photos.filter {
+        it.id in matchingIds || it.displayName.contains(normalized, ignoreCase = true)
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         Text(

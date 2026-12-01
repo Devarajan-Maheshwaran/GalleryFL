@@ -12,15 +12,18 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         FeedbackEntity::class,
         OperationLogEntity::class,
         ScanResultEntity::class,
-        MediaStateEntity::class
+        MediaStateEntity::class,
+        PhotoIndexEntity::class
     ],
-    version = 3
+    version = 4,
+    exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun feedbackDao(): FeedbackDao
     abstract fun operationLogDao(): OperationLogDao
     abstract fun scanResultDao(): ScanResultDao
     abstract fun mediaStateDao(): MediaStateDao
+    abstract fun photoIndexDao(): PhotoIndexDao
 
     companion object {
         @Volatile
@@ -66,13 +69,30 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        // v3 album rows are retained; a fresh scan establishes explicit coverage
+        // under the shared conservative policy without trusting old forced tags.
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL(
+                    "CREATE TABLE IF NOT EXISTS photo_index (" +
+                        "imageUri TEXT NOT NULL PRIMARY KEY, " +
+                        "fingerprint TEXT NOT NULL, " +
+                        "policyKey TEXT NOT NULL, " +
+                        "status TEXT NOT NULL, " +
+                        "classIndex INTEGER, " +
+                        "confidence REAL NOT NULL, " +
+                        "updatedAt INTEGER NOT NULL)"
+                )
+            }
+        }
+
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
                     context.applicationContext,
                     AppDatabase::class.java,
                     "fgt_database"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build()
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build()
                 INSTANCE = instance
                 instance
             }

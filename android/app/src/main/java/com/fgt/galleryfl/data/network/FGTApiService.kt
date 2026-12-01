@@ -53,7 +53,9 @@ data class ModelStatusResponse(
 data class RegisterRequest(
     val device_model: String,
     val nickname: String,
-    val client_id: String? = null
+    val client_id: String? = null,
+    val input_preprocessing: String = com.fgt.galleryfl.data.ml.FeatureExtractor.INPUT_PROFILE,
+    val dp_mechanism: String = "gaussian_zcdp_replace_one_v1",
 )
 
 data class RegisterResponse(
@@ -71,7 +73,8 @@ data class ClientUpdateRequest(
     val local_loss: Float,
     val local_accuracy: Float,
     val round: Int,
-    val base_model_version: Int
+    val base_model_version: Int,
+    val session_id: String? = null,
 )
 
 data class SkipUpdateRequest(
@@ -79,6 +82,7 @@ data class SkipUpdateRequest(
     val round: Int,
     val base_model_version: Int,
     val reason: String,
+    val session_id: String? = null,
 )
 
 data class UpdateResponse(
