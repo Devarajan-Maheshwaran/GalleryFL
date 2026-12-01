@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1020" height="532" viewBox="0 0 1020 532" role="img" aria-labelledby="title desc">
+<title id="title">GalleryFL: two separate engineering and verification paths</title>
+<desc id="desc">Stage 1: an Android phone extracts TFLite features and trains an MLP output layer, exchanging updates with a Python coordinator through HTTP and WebSocket. Stage 2: a separate Python process partitions an existing feature cache, runs explicit low-rank classifier arms with synthetic delays and attacks, and records CSV and JSON traces for SVG figures. Stage 2 adapters are not sent to the phone.</desc>
+<defs><marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0 7 3.5 0 7" fill="#55776a"/></marker></defs>
+<rect width="1020" height="532" rx="12" fill="#f8faf9"/>
+<g font-family="Arial,Helvetica,sans-serif" fill="#24332d">
+<text x="28" y="31" font-size="13" letter-spacing="1.1">STAGE 1 / ANDROID + COORDINATOR PROTOTYPE</text>
+<rect x="28" y="52" width="340" height="164" rx="10" fill="white" stroke="#cbd5d1"/>
+<g fill="none" stroke="#526d82" stroke-width="2"><rect x="49" y="72" width="19" height="29" rx="3"/><path d="M55 77h7m-5 19h3"/></g>
+<text x="82" y="93" font-size="19" font-weight="600">Android client</text>
+<g font-size="14"><text x="49" y="126">Local photos and saved corrections</text><text x="49" y="153">Frozen TFLite backbone / MLP head</text><text x="49" y="180">Train w2/b2; keep originals local</text></g>
+<rect x="650" y="52" width="342" height="164" rx="10" fill="white" stroke="#cbd5d1"/>
+<g fill="none" stroke="#526d82" stroke-width="2"><rect x="673" y="73" width="23" height="11" rx="2"/><rect x="673" y="89" width="23" height="11" rx="2"/></g>
+<text x="709" y="93" font-size="19" font-weight="600">Python coordinator</text>
+<g font-size="14"><text x="673" y="126">Round/version and integrity checks</text><text x="673" y="153">Clipped aggregation / validation guard</text><text x="673" y="180">Checkpoint and monitoring dashboard</text></g>
+<g stroke="#526d82" stroke-width="1.6" marker-end="url(#arrow)"><path d="M388 119h240"/><path d="M628 178H388"/></g>
+<g text-anchor="middle" font-size="13"><text x="508" y="102">HTTP / WebSocket updates</text><text x="508" y="161">Head and round configuration</text></g>
+<path d="M28 249h964" stroke="#cbd5d1" stroke-dasharray="4 5"/>
+<text x="510" y="274" font-size="13" text-anchor="middle" fill="#63736b">Shared motivation, separate code paths and evidence. No BOFL adapter deployment to phones.</text>
+<text x="28" y="313" font-size="13" letter-spacing="1.1">STAGE 2 / CONTROLLED PYTHON VERIFICATION</text>
+<g fill="white" stroke="#cbd5d1"><rect x="28" y="333" width="212" height="137" rx="10"/><rect x="280" y="333" width="212" height="137" rx="10"/><rect x="532" y="333" width="212" height="137" rx="10"/><rect x="784" y="333" width="208" height="137" rx="10"/></g>
+<g font-size="16" font-weight="600"><text x="45" y="364">Existing feature cache</text><text x="297" y="364">Controlled clients</text><text x="549" y="364">Low-rank arms</text><text x="801" y="364">Recorded evidence</text></g>
+<g font-size="13"><text x="45" y="393">4,952 cached rows</text><text x="45" y="416">Train / validation / test</text><text x="45" y="439">Incomplete raw provenance</text><text x="297" y="393">Non-IID partitions</text><text x="297" y="416">Seeded noise and delays</text><text x="297" y="439">Injected attack updates</text><text x="549" y="393">Explicit W0 + B @ A</text><text x="549" y="416">Shared A / lag weights</text><text x="549" y="439">Lightweight server gate</text><text x="801" y="393">CSV + round JSON trace</text><text x="801" y="416">Utility and cross-term gap</text><text x="801" y="439">Attack TPR / honest FPR</text></g>
+<g stroke="#55776a" stroke-width="1.6" marker-end="url(#arrow)"><path d="M247 404h25"/><path d="M499 404h25"/><path d="M751 404h25"/></g>
+<text x="28" y="506" font-size="13" fill="#63736b">Stage 2 is a single-process, cached-feature study: no live phone clients, raw-photo upload or wireless-network measurement.</text>
+</g></svg>

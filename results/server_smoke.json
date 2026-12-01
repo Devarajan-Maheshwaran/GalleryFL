@@ -1,0 +1,18 @@
+{
+  "command": "python -m scripts.check_running_server --url http://127.0.0.1:8000 --config <isolated-runtime-config> --output results/server_smoke.json",
+  "transport": "Real loopback HTTP/WebSocket to Uvicorn; not a physical phone/LAN or browser UI test",
+  "passed": true,
+  "public_status_hides_token": true,
+  "protected_metrics_require_auth": true,
+  "dashboard_cookie_login": true,
+  "trusted_https_proxy_origin_login": true,
+  "unauthenticated_websocket_rejected": true,
+  "authenticated_websocket_connected": true,
+  "full_head_matches_shipped_tensors": true,
+  "model_version": 2,
+  "httpx_version": "0.28.1",
+  "websockets_version": "17.4",
+  "participants_registered": 0,
+  "training_executed": false,
+  "token_written_to_report": false
+}

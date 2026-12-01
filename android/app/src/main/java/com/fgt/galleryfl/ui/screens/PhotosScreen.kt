@@ -1,18 +1,15 @@
 package com.fgt.galleryfl.ui.screens
 
 import android.content.Context
-import android.content.Intent
 import android.os.VibrationEffect
 import android.os.Vibrator
 import androidx.compose.animation.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.gestures.detectTransformGestures
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -28,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.fgt.galleryfl.data.local.GalleryImage
+import com.fgt.galleryfl.data.local.PhotoActions
 import com.fgt.galleryfl.ui.components.*
 import com.fgt.galleryfl.ui.theme.FGTColors
 import kotlin.math.min
@@ -36,7 +34,9 @@ import kotlin.math.min
 @Composable
 fun PhotosScreen(
     photos: List<GalleryImage>,
-    onImageClick: (GalleryImage) -> Unit
+    onImageClick: (GalleryImage) -> Unit,
+    onFavorite: (GalleryImage) -> Unit,
+    onTrash: (GalleryImage) -> Unit,
 ) {
     var columns by remember { mutableStateOf(3) }
     val gridState = rememberLazyGridState()
@@ -136,16 +136,12 @@ fun PhotosScreen(
                     Text(img.displayName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = FGTColors.TextPrimary)
                     Spacer(Modifier.height(12.dp))
                     Row(Modifier.fillMaxWidth().clickable {
-                        val si = Intent(Intent.ACTION_SEND).apply {
-                            type = "image/*"; putExtra(Intent.EXTRA_STREAM, img.uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        }
-                        context.startActivity(Intent.createChooser(si, "Share"))
+                        PhotoActions.share(context, img)
                         peekImage = null
                     }.padding(vertical = 14.dp)) { Text("Share", style = MaterialTheme.typography.bodyLarge, color = FGTColors.TextPrimary) }
-                    Row(Modifier.fillMaxWidth().clickable { peekImage = null }.padding(vertical = 14.dp)) { Text("Add to Album", style = MaterialTheme.typography.bodyLarge) }
-                    Row(Modifier.fillMaxWidth().clickable { peekImage = null }.padding(vertical = 14.dp)) { Text("Favorite", style = MaterialTheme.typography.bodyLarge) }
-                    Row(Modifier.fillMaxWidth().clickable { peekImage = null }.padding(vertical = 14.dp)) { Text("Smart Tags", style = MaterialTheme.typography.bodyLarge) }
-                    Row(Modifier.fillMaxWidth().clickable { peekImage = null }.padding(vertical = 14.dp)) { Text("Delete", style = MaterialTheme.typography.bodyLarge, color = FGTColors.Error) }
+                    Row(Modifier.fillMaxWidth().clickable { peekImage = null; onImageClick(img) }.padding(vertical = 14.dp)) { Text("Open photo / edit category", style = MaterialTheme.typography.bodyLarge) }
+                    Row(Modifier.fillMaxWidth().clickable { onFavorite(img); peekImage = null }.padding(vertical = 14.dp)) { Text("Toggle favorite", style = MaterialTheme.typography.bodyLarge) }
+                    Row(Modifier.fillMaxWidth().clickable { onTrash(img); peekImage = null }.padding(vertical = 14.dp)) { Text("Move to app Trash", style = MaterialTheme.typography.bodyLarge, color = FGTColors.Error) }
                 }
             }
         }

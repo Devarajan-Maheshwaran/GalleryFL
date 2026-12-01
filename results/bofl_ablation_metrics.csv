@@ -1,0 +1,4 @@
+arm,seed,test_accuracy,test_macro_f1,cross_term_error_frobenius,effective_dp_noise_ratio,attack_rejection_rate_tpr,honest_false_rejection_rate_fpr,final_val_loss
+FedLoRA-Naive,2026,0.287009,0.25245,0.226436,4.21375,0,0,2.78663
+FFA-LoRA Baseline,2026,0.281974,0.243964,4.71377e-17,2.70887,0,0,2.73301
+BOFL-Buffered-Gated,2026,0.282981,0.242133,2.36215e-17,2.60562,0.769231,0.642857,2.73182

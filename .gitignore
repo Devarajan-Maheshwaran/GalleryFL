@@ -13,3 +13,13 @@ android/app/build/
 android/local.properties
 .pytest_cache/
 /data/
+
+# Local reproducibility inputs and native build caches
+.cache/
+
+# One-off development scripts; delete immediately after verification
+/scratch/
+android/app/.gradle/
+android/app/venv/
+server/venv/
+*.hprof

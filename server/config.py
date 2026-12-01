@@ -5,26 +5,28 @@ import os
 import tempfile
 from pathlib import Path
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from security import generate_access_code
+from runtime import DATA_DIR
 
 
 def _config_path() -> Path:
-    return Path(os.environ.get("FGT_CONFIG_PATH", "config.json")).expanduser().resolve()
+    return Path(os.environ.get("FGT_CONFIG_PATH", str(DATA_DIR / "config.json"))).expanduser().resolve()
 
 
 class ServerConfig(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
     host: str = "0.0.0.0"
-    port: int = 8000
-    min_clients: int = Field(default=2, ge=2)
-    max_rounds: int = Field(default=10, ge=1)
-    local_epochs: int = Field(default=1, ge=1)
+    port: int = Field(default=8000, ge=1, le=65535)
+    min_clients: int = Field(default=2, ge=2, le=100)
+    max_rounds: int = Field(default=10, ge=1, le=1000)
+    local_epochs: int = Field(default=1, ge=1, le=20)
     learning_rate: float = Field(default=0.05, gt=0)
     mu: float = Field(default=0.01, ge=0)
 
-    # Local example-level DP. Epsilon/delta describe one FL round. Android
-    # divides this budget across local epochs using basic composition.
+    # Parameter-vector DP only, conditional on public selection/count.
+    # Fixed-size replace-one adjacency; local epochs use zCDP composition.
     dp_epsilon: float = Field(default=3.0, ge=0)
     dp_delta: float = Field(default=1e-5, gt=0, lt=1)
     max_grad_norm: float = Field(default=1.0, gt=0)
@@ -37,6 +39,7 @@ class ServerConfig(BaseModel):
 
     # Robust FedAvg and held-out regression guard.
     server_delta_clip_norm: float = Field(default=1.0, gt=0)
+    max_client_samples: int = Field(default=10000, ge=1)
     min_unlabeled_f1_improvement: float = Field(default=1e-6, ge=0, le=1)
     max_global_f1_drop: float = Field(default=0.01, ge=0, le=1)
     convergence_threshold: float = Field(default=0.001, ge=0)

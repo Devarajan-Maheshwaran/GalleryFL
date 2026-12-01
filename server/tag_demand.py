@@ -18,6 +18,7 @@ Design constraints honoured:
     tags that stop being used fade out instead of dominating a lifetime tally.
 """
 import json
+from runtime import data_path
 import os
 import threading
 import time
@@ -27,21 +28,20 @@ from typing import Dict, List, Any, Optional
 class TagDemandStore:
     def __init__(
         self,
-        persist_path: str = "output/tag_demand.json",
+        persist_path: str | None = None,
         decay: float = 0.95,
         persist_every: int = 5,
     ):
         # decay in (0, 1): each record() call multiplies existing counts by this
         # factor before adding the new signal, giving recent usage more weight.
         self.decay = max(0.0, min(0.999, float(decay)))
-        self.persist_path = persist_path
+        self.persist_path = persist_path or data_path("output/tag_demand.json")
         self.persist_every = max(1, int(persist_every))
         self._lock = threading.Lock()
         self._counts: Dict[str, float] = {}
-        # Per-client demand: each client's own tag-usage histogram. This is the
-        # server half of demand-driven Non-IID — it lets the coordinator see how
-        # each user's photo distribution differs (Non-IID) and weight/serve
-        # personalisation accordingly.
+        # Legacy, unprivatized per-client tag telemetry. It is never used for
+        # aggregation weights or evidence of classification correctness. The
+        # upgraded Android app does not automatically emit these signals.
         self._per_client: Dict[str, Dict[str, float]] = {}
         self._total_signals = 0
         self._writes = 0
@@ -124,33 +124,6 @@ class TagDemandStore:
             if self._writes % self.persist_every == 0:
                 self._persist()
         return len(valid)
-
-    def demand_weight_for_client(self, client_id: str, default: float = 1.0) -> float:
-        """Demand-aware aggregation weight for one client.
-
-        Returns a factor in ~[0.75, 1.25]: clients whose local tag usage aligns
-        with the global (community) demand get slightly more say in the global
-        head, so the aggregated model is "smarter" for what users actually want,
-        while per-user personalisation (on-device bias offsets) still handles each
-        user's own Non-IID skew. Defaults to 1.0 when a client has no demand
-        history yet (e.g. the verification harness), so it never breaks training.
-        """
-        with self._lock:
-            pc = self._per_client.get(client_id)
-            if not pc:
-                return default
-            global_c = dict(self._counts)
-        if not global_c:
-            return default
-        tags = list(set(pc.keys()) | set(global_c.keys()))
-        a = np.array([pc.get(t, 0.0) for t in tags], dtype=float)
-        b = np.array([global_c.get(t, 0.0) for t in tags], dtype=float)
-        na = np.linalg.norm(a)
-        nb = np.linalg.norm(b)
-        if na < 1e-9 or nb < 1e-9:
-            return default
-        sim = float(np.dot(a, b) / (na * nb))
-        return float(0.75 + 0.5 * max(0.0, min(1.0, sim)))
 
     def flush(self) -> None:
         with self._lock:

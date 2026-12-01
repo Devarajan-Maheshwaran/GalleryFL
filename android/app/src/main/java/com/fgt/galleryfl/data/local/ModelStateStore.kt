@@ -1,92 +1,93 @@
 package com.fgt.galleryfl.data.local
 
 import android.content.Context
-import com.fgt.galleryfl.data.taxonomy.TaxonomyConfig
+import android.util.AtomicFile
+import com.fgt.galleryfl.data.ml.FeatureExtractor
+import com.fgt.galleryfl.data.network.WeightSerializer
+import java.io.DataInputStream
+import java.io.DataOutputStream
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
-/**
- * Persists the synced classification head ([activeWeights]) and its model
- * version to app-private storage so the model stays loaded across app exits.
- * Without this the app forgot the model on every relaunch and forced a re-sync
- * before Scan & Group could run.
- *
- * Layout (little-endian): int32 layerCount, then per layer int32 floatCount
- * followed by floatCount * float32 bytes. Matches the four FGT head tensors
- * (w1, b1, w2, b2) in [WeightSerializer] order.
- */
+
+data class ModelSnapshot(val weights: List<FloatArray>, val version: Int) {
+    // Version numbers are coordinator-local: two servers can both be at v2.
+    // Include tensor identity so switching servers cannot reuse stale photo tags.
+    val identity: String = run {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        weights.forEach { layer ->
+            val bytes = ByteBuffer.allocate(layer.size * 4).order(ByteOrder.LITTLE_ENDIAN)
+            layer.forEach { bytes.putFloat(it) }
+            digest.update(bytes.array())
+        }
+        "$version:" + digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+    }
+}
+
+/** Weights, preprocessing profile and version are one recoverable atomic record. */
 object ModelStateStore {
-    private const val PREFS = "fgt_prefs"
-    private const val KEY_VERSION = "model_version"
-    private const val FILE_NAME = "fgt_head.bin"
+    private const val MAGIC = 0x46475432
+    private fun file(context: Context) = AtomicFile(File(context.filesDir, "fgt_model_v2.bin"))
 
-    private fun hasCurrentSchema(weights: List<FloatArray>): Boolean {
-        return weights.size == 4 &&
-            weights[0].size == 1024 * 256 &&
-            weights[1].size == 256 &&
-            weights[2].size == 256 * TaxonomyConfig.NUM_CLASSES &&
-            weights[3].size == TaxonomyConfig.NUM_CLASSES
-    }
-
-    fun saveWeights(context: Context, weights: List<FloatArray>) {
-        require(hasCurrentSchema(weights)) { "Refusing to persist an incompatible GalleryFL head" }
-        val file = File(context.filesDir, FILE_NAME)
-        file.outputStream().use { out ->
-            val header = ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN)
-            header.putInt(weights.size)
-            out.write(header.array())
-            for (layer in weights) {
-                val buf = ByteBuffer.allocate(4 + layer.size * 4).order(ByteOrder.LITTLE_ENDIAN)
-                buf.putInt(layer.size)
-                for (v in layer) buf.putFloat(v)
-                out.write(buf.array())
-            }
+    @Synchronized
+    fun save(context: Context, snapshot: ModelSnapshot) {
+        require(snapshot.version > 0)
+        val payload = WeightSerializer.serialize(snapshot.weights).toByteArray(Charsets.US_ASCII)
+        val target = file(context)
+        val stream = target.startWrite()
+        try {
+            val out = DataOutputStream(stream)
+            out.writeInt(MAGIC)
+            out.writeInt(snapshot.version)
+            out.writeUTF(FeatureExtractor.INPUT_PROFILE)
+            out.writeInt(payload.size)
+            out.write(payload)
+            out.flush()
+            target.finishWrite(stream)
+        } catch (e: Exception) {
+            target.failWrite(stream)
+            throw e
         }
     }
 
-    fun loadWeights(context: Context): List<FloatArray>? {
-        val file = File(context.filesDir, FILE_NAME)
-        if (!file.exists()) return null
-        return try {
-            file.inputStream().use { inp ->
-                val hb = ByteArray(4)
-                if (inp.read(hb) < 4) return null
-                val n = ByteBuffer.wrap(hb).order(ByteOrder.LITTLE_ENDIAN).int
-                val result = mutableListOf<FloatArray>()
-                repeat(n) {
-                    val sb = ByteArray(4)
-                    if (inp.read(sb) < 4) return null
-                    val size = ByteBuffer.wrap(sb).order(ByteOrder.LITTLE_ENDIAN).int
-                    val fb = ByteArray(size * 4)
-                    if (inp.read(fb) < fb.size) return null
-                    val fbBuf = ByteBuffer.wrap(fb).order(ByteOrder.LITTLE_ENDIAN)
-                    val arr = FloatArray(size)
-                    for (j in 0 until size) arr[j] = fbBuf.getFloat()
-                    result.add(arr)
-                }
-                if (hasCurrentSchema(result)) result else {
-                    // Discard persisted 34-leaf heads from older app versions.
-                    file.delete()
-                    null
-                }
+    @Synchronized
+    fun load(context: Context): ModelSnapshot? {
+        try {
+            DataInputStream(file(context).openRead()).use { input ->
+                require(input.readInt() == MAGIC)
+                val version = input.readInt()
+                require(version > 0 && input.readUTF() == FeatureExtractor.INPUT_PROFILE)
+                val size = input.readInt()
+                require(size in 1..(2 * WeightSerializer.RAW_BYTES))
+                val bytes = ByteArray(size)
+                input.readFully(bytes)
+                require(input.read() == -1)
+                return ModelSnapshot(WeightSerializer.deserialize(String(bytes, Charsets.US_ASCII)), version)
             }
-        } catch (_: Exception) {
-            null
+        } catch (_: java.io.FileNotFoundException) {
+            // One-time read of the old format. Never guess shapes or allocate
+            // a size obtained from an unvalidated on-disk header.
+            return loadLegacy(context)
+        } catch (e: Exception) {
+            android.util.Log.w("ModelStateStore", "Saved model is invalid; sync again", e)
+            return null
         }
     }
 
-    fun clearWeights(context: Context) {
-        File(context.filesDir, FILE_NAME).delete()
-    }
-
-    fun saveModelVersion(context: Context, version: Int) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putInt(KEY_VERSION, version).apply()
-    }
-
-    fun loadModelVersion(context: Context): Int {
-        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getInt(KEY_VERSION, 0)
+    private fun loadLegacy(context: Context): ModelSnapshot? = try {
+        val bytes = File(context.filesDir, "fgt_head.bin").readBytes()
+        require(bytes.size == WeightSerializer.RAW_BYTES + 4)
+        val input = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+        require(input.int == 4)
+        val weights = intArrayOf(1024 * 256, 256, 256 * 7, 7).map { size ->
+            require(input.int == size)
+            FloatArray(size) { input.float }.also { require(it.all { value -> value.isFinite() }) }
+        }
+        val version = context.getSharedPreferences("fgt_prefs", Context.MODE_PRIVATE).getInt("model_version", 0)
+        require(version > 0)
+        ModelSnapshot(weights, version).also { save(context, it) }
+    } catch (_: Exception) {
+        null
     }
 }

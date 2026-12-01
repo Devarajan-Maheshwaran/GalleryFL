@@ -20,8 +20,9 @@ data class TrainingResult(
  *
  * When DP is enabled, every per-example output gradient (after its public
  * sample-quality weight) is clipped to the fixed public [maxGradNorm]. The
- * round epsilon/delta budget is divided across [epochs] with conservative basic
- * composition. No private adaptive quantile is used to choose the clip bound.
+ * Gaussian steps use fixed-size replace-one sensitivity and zCDP composition.
+ * This is conditional parameter-vector privacy, not a full-protocol DP claim.
+ * No private adaptive quantile is used to choose the clip bound.
  */
 class LocalTrainer(
     private val head: ClassificationHead,
@@ -44,14 +45,16 @@ class LocalTrainer(
             "Features, targets, and sample weights must have equal size"
         }
         require(sampleWeights.all { it in 0f..1f }) { "Sample weights must be in [0,1]" }
-        require(epochs > 0 && lr > 0f && maxGradNorm > 0f)
+        require(epochs > 0 && lr.isFinite() && lr > 0f && maxGradNorm.isFinite() && maxGradNorm > 0f)
+        require(dpEpsilon.isFinite() && dpEpsilon >= 0f && mu.isFinite() && mu >= 0f)
+        require(featuresList.all { row -> row.size == 1024 && row.all { it.isFinite() } })
+        require(targetsList.all { row -> row.size == head.numClasses && row.all { it.isFinite() && it in 0f..1f } &&
+            kotlin.math.abs(row.sum() - 1f) < 1e-4f })
         head.setWeightsFlat(globalWeights)
 
         val globalW2 = globalWeights[2].copyOf()
         val globalB2 = globalWeights[3].copyOf()
         val useDP = dpEpsilon > 0f
-        val epsilonPerStep = if (useDP) dpEpsilon / epochs else 0f
-        val deltaPerStep = if (useDP) dpDelta / epochs else 0f
 
         repeat(epochs) {
             val accW2 = FloatArray(256 * head.numClasses)
@@ -73,10 +76,11 @@ class LocalTrainer(
             val averaged = listOf(accW2, accB2)
             val noised = if (useDP) {
                 DPNoiseInjector(
-                    epsilon = epsilonPerStep,
-                    delta = deltaPerStep,
+                    epsilon = dpEpsilon,
+                    delta = dpDelta,
                     sensitivity = maxGradNorm,
                     numSamples = n,
+                    steps = epochs,
                 ).addNoise(averaged)
             } else {
                 averaged
@@ -125,8 +129,8 @@ class LocalTrainer(
 
     private fun outputGradNorm(gradient: ClassificationHead.OutputGradients): Float {
         var sum = 0.0
-        for (row in gradient.dw2) for (value in row) sum += value * value
-        for (value in gradient.db2) sum += value * value
+        for (row in gradient.dw2) for (value in row) sum += value.toDouble() * value
+        for (value in gradient.db2) sum += value.toDouble() * value
         return sqrt(sum).toFloat().coerceAtLeast(1e-12f)
     }
 

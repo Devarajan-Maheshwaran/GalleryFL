@@ -23,6 +23,8 @@ data class FLRoundConfig(
     val pseudoLabelThreshold: Float,
     val pseudoLabelWeight: Float,
     val minLocalSamples: Int,
+    val modelVersion: Int? = null,
+    val sessionId: String = "legacy",
 )
 
 class FGTWebSocketClient(private val client: OkHttpClient) {
@@ -63,6 +65,7 @@ class FGTWebSocketClient(private val client: OkHttpClient) {
 
         webSocket = client.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: okhttp3.Response) {
+                if (webSocket !== this@FGTWebSocketClient.webSocket) { webSocket.close(1000, null); return }
                 retryAttempt = 0
                 onConnectionChanged?.invoke(true, null)
                 heartbeatJob?.cancel()
@@ -75,11 +78,12 @@ class FGTWebSocketClient(private val client: OkHttpClient) {
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
-                val json = JSONObject(text)
+                if (webSocket !== this@FGTWebSocketClient.webSocket) return
+                val json = try { JSONObject(text) } catch (_: org.json.JSONException) { return }
                 val data = json.optJSONObject("data")
                 when (json.optString("type")) {
                     "update_requested" -> {
-                        val round = data?.getInt("round") ?: return
+                        val round = data?.optInt("round", 0)?.takeIf { it > 0 } ?: return
                         val config = data.optJSONObject("config")
                         val roundConfig = FLRoundConfig(
                             learningRate = config?.optDouble("lr", 0.05)?.toFloat() ?: 0.05f,
@@ -91,11 +95,13 @@ class FGTWebSocketClient(private val client: OkHttpClient) {
                             pseudoLabelThreshold = config?.optDouble("pseudo_label_threshold", 0.8)?.toFloat() ?: 0.8f,
                             pseudoLabelWeight = config?.optDouble("pseudo_label_weight", 0.25)?.toFloat() ?: 0.25f,
                             minLocalSamples = config?.optInt("min_local_samples", 8) ?: 8,
+                            modelVersion = data.optInt("model_version", -1).takeIf { it >= 0 },
+                            sessionId = data.optString("session_id", "legacy"),
                         )
                         onUpdateRequested?.invoke(round, roundConfig)
                     }
                     "round_completed" -> {
-                        val round = data?.getInt("round") ?: return
+                        val round = data?.optInt("round", 0)?.takeIf { it > 0 } ?: return
                         onRoundCompleted?.invoke(round)
                     }
                     "training_complete" -> {
@@ -109,10 +115,12 @@ class FGTWebSocketClient(private val client: OkHttpClient) {
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                if (webSocket !== this@FGTWebSocketClient.webSocket) return
                 handleDisconnect("Connection closed ($code): $reason")
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: okhttp3.Response?) {
+                if (webSocket !== this@FGTWebSocketClient.webSocket) return
                 handleDisconnect(response?.let { "WebSocket rejected (${it.code})" } ?: (t.message ?: "Connection failed"))
             }
         })

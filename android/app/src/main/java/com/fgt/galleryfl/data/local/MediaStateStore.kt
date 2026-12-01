@@ -1,6 +1,7 @@
 package com.fgt.galleryfl.data.local
 
 import android.content.Context
+import androidx.room.withTransaction
 
 /**
  * Convenience facade over [MediaStateDao] for the Favorites / Archive / Trash
@@ -16,9 +17,12 @@ object MediaStateStore {
         uri: String,
         transform: (MediaStateEntity) -> MediaStateEntity
     ) {
-        val dao = AppDatabase.getDatabase(context).mediaStateDao()
-        val current = dao.getForUri(uri) ?: MediaStateEntity(uri = uri)
-        dao.upsert(transform(current))
+        val database = AppDatabase.getDatabase(context)
+        database.withTransaction {
+            val dao = database.mediaStateDao()
+            val current = dao.getForUri(uri) ?: MediaStateEntity(uri = uri)
+            dao.upsert(transform(current))
+        }
     }
 
     suspend fun setFavorite(context: Context, uri: String, value: Boolean) =
@@ -29,6 +33,15 @@ object MediaStateStore {
 
     suspend fun setTrashed(context: Context, uri: String, value: Boolean) =
         update(context, uri) { it.copy(trashed = value, updatedAt = now()) }
+
+    suspend fun toggleFavorite(context: Context, uri: String) =
+        update(context, uri) { it.copy(favorite = !it.favorite, updatedAt = now()) }
+
+    suspend fun toggleArchived(context: Context, uri: String) =
+        update(context, uri) { it.copy(archived = !it.archived, updatedAt = now()) }
+
+    suspend fun toggleTrashed(context: Context, uri: String) =
+        update(context, uri) { it.copy(trashed = !it.trashed, updatedAt = now()) }
 
     suspend fun getFavorites(context: Context): List<String> =
         AppDatabase.getDatabase(context).mediaStateDao().getFavorites().map { it.uri }

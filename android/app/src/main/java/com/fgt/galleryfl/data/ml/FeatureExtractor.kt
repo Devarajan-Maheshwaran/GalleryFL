@@ -3,7 +3,6 @@ package com.fgt.galleryfl.data.ml
 import android.content.Context
 import android.graphics.Bitmap
 import org.tensorflow.lite.Interpreter
-import org.tensorflow.lite.gpu.GpuDelegate
 import java.io.FileInputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -18,7 +17,6 @@ data class ExtractedFeatures(
 class FeatureExtractor(private val context: Context) {
 
     private var interpreter: Interpreter? = null
-    private var gpuDelegate: GpuDelegate? = null
 
     private val imageSize = 224
     private val channels = 3
@@ -40,13 +38,10 @@ class FeatureExtractor(private val context: Context) {
     private var spatialOutputIndex = -1
 
     init {
-        val options = Interpreter.Options()
-        try {
-            gpuDelegate = GpuDelegate()
-            options.addDelegate(gpuDelegate)
-        } catch (_: Exception) {
-            options.setNumThreads(4)
-        }
+        // Interpreter calls arrive from indexing, viewing and sync workers.
+        // A GPU delegate created on the UI thread cannot safely serve all of
+        // those threads. Use a serialized CPU interpreter for this baseline.
+        val options = Interpreter.Options().apply { setNumThreads(2) }
 
         val modelBuffer = loadModelFile("models/base_model.tflite")
         val loaded = Interpreter(modelBuffer, options)
@@ -68,18 +63,18 @@ class FeatureExtractor(private val context: Context) {
     }
 
     private fun loadModelFile(fileName: String): ByteBuffer {
-        val descriptor = context.assets.openFd(fileName)
-        FileInputStream(descriptor.fileDescriptor).use { stream ->
-            return stream.channel.map(
-                FileChannel.MapMode.READ_ONLY,
-                descriptor.startOffset,
-                descriptor.declaredLength
-            )
+        context.assets.openFd(fileName).use { descriptor ->
+            FileInputStream(descriptor.fileDescriptor).use { stream ->
+                return stream.channel.map(
+                    FileChannel.MapMode.READ_ONLY, descriptor.startOffset, descriptor.declaredLength,
+                )
+            }
         }
     }
 
     @Synchronized
     fun extractFeatures(bitmap: Bitmap): ExtractedFeatures {
+        checkNotNull(interpreter) { "Feature extractor is closed" }
         val resized = Bitmap.createScaledBitmap(bitmap, imageSize, imageSize, true)
         inputBuffer.rewind()
         val pixels = IntArray(imageSize * imageSize)
@@ -97,7 +92,8 @@ class FeatureExtractor(private val context: Context) {
             outputBufferSpatial.rewind()
             outputs[spatialOutputIndex] = outputBufferSpatial
         }
-        interpreter?.runForMultipleInputsOutputs(arrayOf(inputBuffer), outputs)
+        if (resized !== bitmap) resized.recycle()
+        interpreter!!.runForMultipleInputsOutputs(arrayOf(inputBuffer), outputs)
 
         outputBufferProjection.rewind()
         val projection = FloatArray(featureSize)
@@ -111,8 +107,18 @@ class FeatureExtractor(private val context: Context) {
         return ExtractedFeatures(projection, spatial)
     }
 
+    @Synchronized
     fun close() {
         interpreter?.close()
-        gpuDelegate?.close()
+        interpreter = null
+    }
+
+    companion object {
+        // Preserve the historical shipped head/client pairing; raw-image
+        // training provenance is unavailable. DO NOT change this transform alone.
+        // The graph also normalizes.
+        // A raw-RGB profile needs fresh features and a matching retrained head.
+        const val INPUT_PROFILE = "legacy_double_normalization_v1"
+        const val BACKBONE_SHA256 = "24d30971cb279c7aeaf5700dafc8c3aa558a172a4fcd8436149f033a24687e50"
     }
 }

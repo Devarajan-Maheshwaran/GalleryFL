@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -21,6 +22,9 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,6 +44,9 @@ import com.fgt.galleryfl.data.taxonomy.TaxonomyConfig
 import com.fgt.galleryfl.ui.components.*
 import com.fgt.galleryfl.ui.screens.*
 import com.fgt.galleryfl.ui.theme.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -108,739 +115,315 @@ fun MainScreen(
     httpClient: OkHttpClient,
     defaultServerUrl: String,
     clientId: String,
-    featureExtractor: FeatureExtractor
+    featureExtractor: FeatureExtractor,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-
-    // === PERSISTED STATE (hoisted early so remember initializers can use them) ===
-    // This is the core "internal memory" for FL connection + model + outputs.
-    val prefs = context.getSharedPreferences("fgt_prefs", Context.MODE_PRIVATE)
-    val savedServerUrl = prefs.getString("last_server_url", defaultServerUrl) ?: defaultServerUrl
-    val savedToken = prefs.getString("last_access_token", "") ?: ""
-    val savedRegisteredId = prefs.getString("last_registered_client_id", null)
-
-    // Backward compat
-    val savedCode = remember {
-        if (savedToken.isNotBlank()) savedToken else (prefs.getString("last_access_code", "") ?: "")
-    }
-
-    var selectedTab by remember { mutableIntStateOf(0) }
+    val prefs = remember { context.getSharedPreferences("fgt_prefs", Context.MODE_PRIVATE) }
+    val repository = remember { GalleryRepository(context.applicationContext) }
+    val indexer = remember { GalleryIndexer(context, featureExtractor) }
+    val syncEngine = remember { GallerySyncEngine(context, httpClient, featureExtractor) }
+    var model by remember { mutableStateOf<ModelSnapshot?>(null) }
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    var selectedImageId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
     var showFLDialog by remember { mutableStateOf(false) }
-    var selectedImage by remember { mutableStateOf<GalleryImage?>(null) }
-    var searchQuery by remember { mutableStateOf("") }
-
-    // FL State - initialized from persisted internal memory so connection + model survive simple exit
-    var currentServerUrl by remember { mutableStateOf(savedServerUrl) }
-    var accessCode by remember { mutableStateOf(savedToken.ifBlank { "fgt-pass" }) }
-
-    // === CRITICAL INTERNAL MEMORY: Load from disk at composition time ===
-    // This is the fix for "model and output lost when simply exiting the app".
-    // We eagerly restore the model (activeWeights) and will restore albums as soon
-    // as photos are available. These values come from disk, not just remember{}.
-    val initialWeights = remember {
-        try {
-            val w = ModelStateStore.loadWeights(context)
-            if (w != null && w.size == 4) {
-                android.util.Log.d("FGT_Persist", "RESTORE initialWeights (composition): layers=${w.size}")
-                w
-            } else null
-        } catch (e: Exception) {
-            android.util.Log.d("FGT_Persist", "RESTORE initialWeights failed: ${e.message}")
-            null
-        }
+    var showOrganizeConfirm by remember { mutableStateOf(false) }
+    var allPhotos by remember { mutableStateOf<List<GalleryImage>>(emptyList()) }
+    var hiddenUris by remember { mutableStateOf<Set<String>>(emptySet()) }
+    val visiblePhotos = remember(allPhotos, hiddenUris) { allPhotos.filter { it.uri.toString() !in hiddenUris } }
+    var indexSnapshot by remember { mutableStateOf<GalleryIndexSnapshot?>(null) }
+    var scanSummary by remember { mutableStateOf(IndexSummary()) }
+    var refreshKey by remember { mutableIntStateOf(0) }
+    var hasPermission by remember { mutableStateOf(hasPhotoPermission(context)) }
+    var isScanning by remember { mutableStateOf(false) }
+    var isOrganizing by remember { mutableStateOf(false) }
+    var scanJob by remember { mutableStateOf<Job?>(null) }
+    var syncJob by remember { mutableStateOf<Job?>(null) }
+    val syncJobs = remember { mutableSetOf<Job>() }
+    fun launchSync(block: suspend () -> Unit): Job {
+        val job = scope.launch { block() }
+        syncJobs.add(job)
+        job.invokeOnCompletion { syncJobs.remove(job) }
+        return job
     }
-    val initialVersion = remember {
-        try { ModelStateStore.loadModelVersion(context) } catch (_: Exception) { 0 }
-    }
-
-    var activeWeights by remember { mutableStateOf<List<FloatArray>?>(initialWeights) }
-    var currentModelVersion by remember { mutableIntStateOf(initialVersion) }
-
-    var statusText by remember { mutableStateOf("Ready to sync") }
+    var canUndo by remember { mutableStateOf(false) }
+    var statusText by remember { mutableStateOf("Local gallery ready. Model sync is optional for browsing.") }
     var isConnected by remember { mutableStateOf(false) }
     var isTraining by remember { mutableStateOf(false) }
-    var currentRound by remember { mutableIntStateOf(0) }
-    var registeredClientId by remember { mutableStateOf<String?>(savedRegisteredId) }
-
-    // Photos State
-    var photos by remember { mutableStateOf<List<GalleryImage>>(emptyList()) }
-
-    // === CRITICAL INTERNAL MEMORY: smartAlbums (Scan & Group "output") ===
-    // The reported problem: once Scan produces output (smartAlbums) or the model loads,
-    // everything disappears on normal app exit.
-    //
-    // Strategy (multiple redundant restores from persistent storage):
-    // - Model: loaded at composition time via remember { ModelStateStore... }
-    // - Albums (the "output"): restored unconditionally from Room (ScanResultDao)
-    //   as soon as photos are available (permission block + LaunchedEffects).
-    // - The DB + ModelStateStore are the real "internal memory".
-    var smartAlbums by remember { mutableStateOf<List<GalleryAlbum>>(emptyList()) }
-    var isScanning by remember { mutableStateOf(false) }
-
-    // Organize / Undo state
-    var isOrganizing by remember { mutableStateOf(false) }
-    var canUndoOrganize by remember { mutableStateOf(false) }
-
-    val filteredPhotos by remember {
-        derivedStateOf {
-            if (searchQuery.isBlank()) {
-                photos
-            } else {
-                val matchingAlbumTags = smartAlbums
-                    .filter { it.tagName.contains(searchQuery, ignoreCase = true) }
-                    .flatMap { it.images.map { img -> img.id } }
-                    .toSet()
-                photos.filter { it.id in matchingAlbumTags || it.displayName.contains(searchQuery, ignoreCase = true) }
-            }
+    var serverUrl by remember { mutableStateOf(prefs.getString("last_server_url", defaultServerUrl) ?: defaultServerUrl) }
+    var token by remember { mutableStateOf(prefs.getString("last_access_token", "") ?: "") }
+    var registeredId by remember { mutableStateOf(prefs.getString("last_registered_client_id", clientId) ?: clientId) }
+    val snackbar = remember { SnackbarHostState() }
+    LaunchedEffect(statusText) { if (statusText.contains("failed", ignoreCase = true)) snackbar.showSnackbar(statusText) }
+    var pendingLegacyDeleteUri by rememberSaveable { mutableStateOf<String?>(null) }
+    val selectedImage = allPhotos.firstOrNull { it.id == selectedImageId }
+    val albums = indexSnapshot?.albums ?: emptyList()
+    val filteredPhotos = remember(visiblePhotos, searchQuery, albums) {
+        if (searchQuery.isBlank()) visiblePhotos else {
+            val tagged = albums.filter { it.tagName.contains(searchQuery, ignoreCase = true) }
+                .flatMap { it.images }.map { it.id }.toSet()
+            visiblePhotos.filter { it.id in tagged || it.displayName.contains(searchQuery, ignoreCase = true) }
         }
     }
 
-    var hasPermission by remember {
-        mutableStateOf(
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED
-            } else {
-                ContextCompat.checkSelfPermission(context, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
-            }
-        )
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        hasPermission = hasPhotoPermission(context)
+        refreshKey++
     }
-
-    val permissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestMultiplePermissions()
-    ) { permissions ->
-        hasPermission = permissions.values.all { it }
+    fun requestPhotoPermission() {
+        val permissions = when {
+            Build.VERSION.SDK_INT >= 34 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+            Build.VERSION.SDK_INT >= 33 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES)
+            else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+        }
+        permissionLauncher.launch(permissions)
     }
-
-    val deleteLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartIntentSenderForResult()
-    ) { result ->
+    val deleteLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
         if (result.resultCode == android.app.Activity.RESULT_OK) {
-            // Successfully deleted, refresh list
             scope.launch {
-                photos = GalleryRepository(context).fetchRecentImages(limit = 500)
+                try {
+                    pendingLegacyDeleteUri?.let { uri ->
+                        withContext(Dispatchers.IO) { context.contentResolver.delete(Uri.parse(uri), null, null) }
+                    }
+                    selectedImageId = null
+                    refreshKey++
+                } catch (e: Exception) { statusText = "Delete failed: ${e.localizedMessage}" }
+                finally { pendingLegacyDeleteUri = null }
             }
-        }
+        } else pendingLegacyDeleteUri = null
     }
-
-    // === INITIAL LOAD + AGGRESSIVE INTERNAL MEMORY RESTORE ===
-    // This block is the main defense against "everything lost on simple app exit".
-    // We load photos, then immediately hydrate BOTH the model and the Scan output (smartAlbums)
-    // from their persistent stores (ModelStateStore + Room).
-    LaunchedEffect(hasPermission) {
-        if (hasPermission) {
-            val all = GalleryRepository(context).fetchRecentImages(limit = 500)
-            val trashed = try {
-                withContext(Dispatchers.IO) { MediaStateStore.getTrashed(context).toSet() }
-            } catch (_: Exception) { emptySet() }
-            val loadedPhotos = if (trashed.isEmpty()) all else all.filter { it.uri.toString() !in trashed }
-            photos = loadedPhotos
-
-            // 1. Always attempt to restore the model (weights + version) from disk.
-            // This is critical "internal memory" — the loaded classification head must
-            // survive a normal app exit.
+    fun deleteImage(image: GalleryImage) {
+        scope.launch {
             try {
-                val w = ModelStateStore.loadWeights(context)
-                if (w != null && w.size == 4) {
-                    activeWeights = w
-                    currentModelVersion = ModelStateStore.loadModelVersion(context)
-                    android.util.Log.d("FGT_Persist", "RESTORE model from disk (permission): v=$currentModelVersion, layers=${w.size}")
+                if (Build.VERSION.SDK_INT >= 30) {
+                    val request = android.provider.MediaStore.createDeleteRequest(context.contentResolver, listOf(image.uri))
+                    deleteLauncher.launch(androidx.activity.result.IntentSenderRequest.Builder(request.intentSender).build())
+                } else {
+                    withContext(Dispatchers.IO) { context.contentResolver.delete(image.uri, null, null) }
+                    selectedImageId = null
+                    refreshKey++
                 }
-            } catch (e: Exception) {
-                android.util.Log.d("FGT_Persist", "RESTORE model failed: ${e.message}")
-            }
-
-            // 2. Force-restore Scan & Group "output" (smartAlbums) from Room.
-            // This is the PRIMARY fix for the bug:
-            // "once the app gives an output, it is all lost when the app is simply exited".
-            //
-            // We ALWAYS restore from the persistent DB (Room / ScanResultDao)
-            // as soon as photos are available. We assign unconditionally (even if
-            // the list is empty). The DB is the single source of truth for albums
-            // and survives normal app exit / process death.
-            if (loadedPhotos.isNotEmpty()) {
-                try {
-                    val restoredAlbums = restoreScanResults(context, loadedPhotos)
-                    smartAlbums = restoredAlbums   // persisted truth (unconditional)
-                    android.util.Log.d("FGT_Persist", "RESTORE smartAlbums (permission): ${restoredAlbums.size} albums")
-                } catch (e: Exception) {
-                    android.util.Log.d("FGT_Persist", "RESTORE smartAlbums failed: ${e.message}")
-                }
-            }
+            } catch (recoverable: android.app.RecoverableSecurityException) {
+                pendingLegacyDeleteUri = image.uri.toString()
+                deleteLauncher.launch(androidx.activity.result.IntentSenderRequest.Builder(recoverable.userAction.actionIntent.intentSender).build())
+            } catch (e: Exception) { statusText = "Delete failed: ${e.localizedMessage}" }
         }
     }
 
-    // Restore "can undo" state from the operation log on launch.
-    LaunchedEffect(Unit) {
+    fun updateCollection(action: suspend () -> Unit) {
+        scope.launch {
+            try { action(); refreshKey++ }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (e: Exception) { statusText = "Photo state update failed: ${e.localizedMessage}" }
+        }
+    }
+
+    // Refresh on return from permission/settings/share and on MediaStore changes.
+    // Selected-photo access is valid but explicitly is NOT a full-library grant.
+    DisposableEffect(context) {
+        val activity = context as? ComponentActivity
+        val lifecycleObserver = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) { hasPermission = hasPhotoPermission(context); refreshKey++ }
+        }
+        activity?.lifecycle?.addObserver(lifecycleObserver)
+        val mediaObserver = object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) { refreshKey++ }
+        }
+        context.contentResolver.registerContentObserver(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true, mediaObserver)
+        onDispose {
+            activity?.lifecycle?.removeObserver(lifecycleObserver)
+            context.contentResolver.unregisterContentObserver(mediaObserver)
+        }
+    }
+    LaunchedEffect(hasPermission, refreshKey) {
+        if (!hasPermission) { allPhotos = emptyList(); indexSnapshot = null; return@LaunchedEffect }
         try {
-            canUndoOrganize = AppDatabase.getDatabase(context).operationLogDao().getLatestLog() != null
-        } catch (_: Exception) { /* DB not ready yet */ }
+            delay(150) // Coalesce MediaStore notifications from a batch copy.
+            allPhotos = repository.fetchRecentImages()
+            hiddenUris = (MediaStateStore.getTrashed(context) + MediaStateStore.getArchived(context)).toSet()
+            canUndo = AppDatabase.getDatabase(context).operationLogDao().getLatestLog() != null
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (e: Exception) { statusText = "Library refresh failed: ${e.localizedMessage}" }
     }
-
-    // === DEFENSIVE RE-HYDRATION (internal memory for model + output) ===
-    // These ensure that even after process death or simple exit, the model
-    // and Scan "output" (smartAlbums) are restored from persistent storage.
-
-    LaunchedEffect(isConnected) {
-        if ((activeWeights == null || (activeWeights?.size ?: 0) != 4) && isConnected) {
-            val (w, v) = restoreModelFromDisk(context)
-            if (w != null && w.size == 4) {
-                activeWeights = w
-                currentModelVersion = v
-                android.util.Log.d("FGT_Persist", "RESTORE model (Launched isConnected): v=$v")
-            }
+    LaunchedEffect(visiblePhotos, model?.identity, refreshKey) {
+        try {
+            indexSnapshot = indexer.snapshot(visiblePhotos, model?.identity ?: "no-model")
+            if (!isScanning) scanSummary = indexSnapshot!!.summary
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (e: Exception) { indexSnapshot = null; statusText = "Category restore failed: ${e.localizedMessage}" }
+    }
+    fun connect(url: String, accessToken: String) {
+        if (syncJob?.isActive == true) return
+        statusText = "Connecting to coordinator…"
+        syncJob = launchSync {
+            try {
+                val result = syncEngine.connect(url, accessToken, registeredId)
+                model = result.model
+                serverUrl = url
+                token = accessToken
+                registeredId = result.clientId
+                wsClient.connect(url, result.clientId, accessToken)
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (e: Exception) { isConnected = false; statusText = "Sync failed: ${e.localizedMessage}" }
         }
     }
-
-    // Unconditional restore of Scan "output" (smartAlbums) — the main thing that was lost on simple exit.
-    // Whenever we have photos, we force-restore from Room (the single source of truth).
-    // We assign the result directly (even if the list is empty) so any stale in-memory
-    // albums are replaced by the real persisted output.
-    LaunchedEffect(photos) {
-        if (photos.isNotEmpty()) {
-            val restored = restoreSmartAlbumsFromDisk(context, photos)
-            smartAlbums = restored   // always take persisted truth (unconditional)
-            android.util.Log.d("FGT_Persist", "RESTORE smartAlbums (Launched photos): ${restored.size} albums")
-        }
-    }
-
-    // Combined safety net for model + output.
-    // For albums (the "output"), we always restore from Room — do not guard on isEmpty,
-    // because we want to replace any stale in-memory value with the persisted truth.
-    LaunchedEffect(activeWeights, photos.size) {
-        if (photos.isNotEmpty()) {
-            val restored = restoreSmartAlbumsFromDisk(context, photos)
-            smartAlbums = restored   // always prefer persisted data
-            android.util.Log.d("FGT_Persist", "RESTORE smartAlbums (Launched weights+size): ${restored.size} albums")
-        }
-        if (activeWeights == null || (activeWeights?.size ?: 0) != 4) {
-            val (w, v) = restoreModelFromDisk(context)
-            if (w != null && w.size == 4) {
-                activeWeights = w
-                currentModelVersion = v
-                android.util.Log.d("FGT_Persist", "RESTORE model (Launched weights+size): v=$v")
-            }
-        }
-    }
-
-    // Auto-resume connection/session on launch (phone off / restart).
-    // Persists server URL + token + clientId. Re-registers if needed to avoid 409.
     LaunchedEffect(Unit) {
-        val p = context.getSharedPreferences("fgt_prefs", Context.MODE_PRIVATE)
-        val persistedUrl = p.getString("last_server_url", null)
-        val persistedToken = p.getString("last_access_token", null)
-        val persistedRegId = p.getString("last_registered_client_id", null)
-        if (!persistedUrl.isNullOrBlank() && !persistedToken.isNullOrBlank()) {
-            currentServerUrl = persistedUrl
-            accessCode = persistedToken
-            registeredClientId = persistedRegId
-            scope.launch(Dispatchers.IO) {
-                try {
-                    val api = RetrofitClient.getApiService(persistedUrl, httpClient)
-                    // Always re-register on resume to ensure server knows us (prevents 409)
-                    val reg = api.register(persistedToken, RegisterRequest(Build.MODEL, "User-${clientId.take(4)}", persistedRegId ?: clientId))
-                    TagSignalSender.configure(api, persistedToken, reg.client_id)
-                    registeredClientId = reg.client_id
-                    p.edit()
-                        .putString("last_registered_client_id", reg.client_id)
-                        .putString("last_access_token", persistedToken)
-                        .putString("last_server_url", persistedUrl)
-                        .apply()
-
-                    val resp = api.getCurrentModel(0)
-                    val sv = resp.headers()["X-Model-Version"]?.toIntOrNull() ?: reg.model_version
-                    val w = WeightSerializer.deserialize(resp.body()?.string() ?: "")
-                    activeWeights = w
-                    currentModelVersion = sv
-                    ModelStateStore.saveWeights(context, w)
-                    ModelStateStore.saveModelVersion(context, sv)
-
-                    withContext(Dispatchers.Main) {
-                        wsClient.connect(persistedUrl, reg.client_id, persistedToken)
-                        isConnected = true
-                        statusText = "Resumed connection"
-                    }
-                } catch (e: Exception) {
-                    withContext(Dispatchers.Main) {
-                        statusText = "Resume failed: ${e.message?.take(60)}"
-                        isConnected = false
-                    }
-                }
-            }
-        }
+        model = withContext(Dispatchers.IO) { ModelStateStore.load(context) }
+        if (token.isNotBlank()) connect(serverUrl, token)
     }
-
-    // FL WebSocket Listeners
-    DisposableEffect(Unit) {
-        wsClient.onConnectionChanged = { connected, reason ->
-            scope.launch {
-                isConnected = connected
-                if (connected) {
-                    statusText = "Connected to coordinator"
-                } else if (reason != null) {
-                    statusText = "Reconnecting: $reason"
-                }
+    DisposableEffect(wsClient) {
+        wsClient.onConnectionChanged = { connected, reason -> scope.launch {
+            isConnected = connected
+            if (!connected) {
+                syncJobs.toList().forEach { it.cancel() }
+                isTraining = false
             }
-        }
-        wsClient.onUpdateRequested = { round, roundConfig ->
-            currentRound = round
+            statusText = if (connected) "Connected to coordinator" else reason?.let { "Connection lost: $it" } ?: "Disconnected; local gallery remains available"
+        } }
+        wsClient.onUpdateRequested = { round, config -> scope.launch {
             isTraining = true
-            statusText = "Preparing private update (Round $round)..."
-            scope.launch(Dispatchers.IO) {
+            statusText = "Preparing round $round on this device…"
+            syncJob = launchSync {
                 try {
-                    val apiService = RetrofitClient.getApiService(currentServerUrl, httpClient)
-                    val response = apiService.getCurrentModel(currentModelVersion)
-                    val format = response.headers()["X-Model-Format"]
-                    val serverVersion = response.headers()["X-Model-Version"]?.toIntOrNull() ?: 0
-                    val downloadedWeights = WeightSerializer.deserialize(response.body()?.string() ?: "")
-                    val globalWeights = if (format == "delta" && activeWeights != null) {
-                        activeWeights!!.zip(downloadedWeights) { active, delta ->
-                            require(active.size == delta.size) { "Delta tensor shape mismatch" }
-                            FloatArray(active.size) { index -> active[index] + delta[index] }
-                        }
-                    } else {
-                        downloadedWeights
-                    }
-                    val numClasses = globalWeights[2].size / 256
-                    require(numClasses == TaxonomyConfig.NUM_CLASSES) { "Server taxonomy mismatch" }
-                    activeWeights = globalWeights
-                    currentModelVersion = serverVersion
-                    ModelStateStore.saveWeights(context, globalWeights)
-                    ModelStateStore.saveModelVersion(context, serverVersion)
-
-                    // Idempotently refresh registration before either update or skip response.
-                    val prefsNow = context.getSharedPreferences("fgt_prefs", Context.MODE_PRIVATE)
-                    val liveToken = prefsNow.getString("last_access_token", accessCode) ?: accessCode
-                    val requestedClientId = registeredClientId
-                        ?: prefsNow.getString("last_registered_client_id", clientId)
-                        ?: clientId
-                    val registration = apiService.register(
-                        liveToken,
-                        RegisterRequest(Build.MODEL, "User-${clientId.take(4)}", requestedClientId),
-                    )
-                    registeredClientId = registration.client_id
-                    prefsNow.edit().putString("last_registered_client_id", registration.client_id).apply()
-
-                    val repository = GalleryRepository(context)
-                    val loadedImages = repository.fetchRecentImages(limit = 100).mapNotNull { image ->
-                        repository.loadBitmap(image.uri)?.let { bitmap -> image to bitmap }
-                    }
-                    val feedbackStore = LocalFeedbackStore(context)
-                    val resolver = ThresholdResolver(feedbackStore)
-                    val biasOffsets = feedbackStore.getBiasOffsets(numClasses)
-                    val localHead = ClassificationHead(numClasses).also { it.setWeightsFlat(globalWeights) }
-                    val pseudoGenerator = PseudoLabelGenerator(
-                        resolver,
-                        localHead,
-                        roundConfig.pseudoLabelThreshold,
-                    )
-                    val feedbackDao = AppDatabase.getDatabase(context).feedbackDao()
-
-                    val trainFeatures = mutableListOf<FloatArray>()
-                    val trainTargets = mutableListOf<FloatArray>()
-                    val sampleWeights = mutableListOf<Float>()
-                    var humanLabelCount = 0
-                    var pseudoLabelCount = 0
-
-                    for ((image, bitmap) in loadedImages) {
-                        val features = featureExtractor.extractFeatures(bitmap).projection
-                        val feedback = feedbackDao.getFeedbackForImage(image.id)
-                        when {
-                            feedback?.isConfirmed == true -> {
-                                val target = FloatArray(numClasses)
-                                target[feedback.classIndex] = 1f
-                                trainFeatures.add(features)
-                                trainTargets.add(target)
-                                sampleWeights.add(1f)
-                                humanLabelCount++
-                            }
-                            feedback != null -> {
-                                // A rejection without a replacement is not a valid
-                                // categorical target. Wait for an explicit correction.
-                            }
-                            else -> {
-                                val pseudo = pseudoGenerator.generatePseudoLabel(features, biasOffsets)
-                                if (pseudo != null) {
-                                    trainFeatures.add(features)
-                                    trainTargets.add(pseudo.targets)
-                                    sampleWeights.add(roundConfig.pseudoLabelWeight)
-                                    pseudoLabelCount++
-                                }
-                            }
-                        }
-                    }
-
-                    val submitToken = prefsNow.getString("last_access_token", liveToken) ?: liveToken
-                    if (trainFeatures.size < roundConfig.minLocalSamples) {
-                        apiService.skipUpdate(
-                            submitToken,
-                            SkipUpdateRequest(
-                                client_id = registration.client_id,
-                                round = round,
-                                base_model_version = currentModelVersion,
-                                reason = "only_${trainFeatures.size}_usable_examples",
-                            ),
-                        )
-                        withContext(Dispatchers.Main) {
-                            statusText = "Round $round skipped: add corrections or more confident photos"
-                            isTraining = false
-                        }
-                        return@launch
-                    }
-
-                    val trainer = LocalTrainer(ClassificationHead(numClasses), mu = roundConfig.mu)
-                    val result = trainer.train(
-                        featuresList = trainFeatures,
-                        targetsList = trainTargets,
-                        sampleWeights = sampleWeights,
-                        globalWeights = globalWeights,
-                        epochs = roundConfig.localEpochs,
-                        lr = roundConfig.learningRate,
-                        dpEpsilon = roundConfig.dpEpsilon,
-                        dpDelta = roundConfig.dpDelta,
-                        maxGradNorm = roundConfig.maxGradNorm,
-                    )
-                    apiService.submitUpdate(
-                        submitToken,
-                        ClientUpdateRequest(
-                            client_id = registration.client_id,
-                            weights = WeightSerializer.serialize(result.updatedWeights),
-                            num_samples = result.numSamples,
-                            human_labeled_samples = humanLabelCount,
-                            pseudo_labeled_samples = pseudoLabelCount,
-                            local_loss = result.localLoss,
-                            local_accuracy = result.localAccuracy,
-                            round = round,
-                            base_model_version = currentModelVersion,
-                        ),
-                    )
-                    withContext(Dispatchers.Main) {
-                        statusText = "Private update sent for Round $round ($humanLabelCount corrected, $pseudoLabelCount high-confidence)"
-                    }
-                } catch (e: Exception) {
-                    withContext(Dispatchers.Main) {
-                        statusText = "Sync failed: ${e.message}"
-                        isTraining = false
-                    }
-                }
+                    val result = syncEngine.trainRound(serverUrl, token, registeredId, round, config)
+                    model = result.model
+                    statusText = result.message
+                } catch (cancelled: CancellationException) { throw cancelled }
+                catch (e: Exception) { statusText = "Round $round failed: ${e.localizedMessage}" }
+                finally { isTraining = false }
             }
-        }
-        wsClient.onRoundCompleted = { round ->
+        } }
+        wsClient.onRoundCompleted = { round -> scope.launch {
+            // A local update is not yet the committed global model.
+            launchSync {
+                try { model = syncEngine.pull(serverUrl); statusText = "Round $round complete; global head downloaded" }
+                catch (cancelled: CancellationException) { throw cancelled }
+                catch (e: Exception) { statusText = "Round complete; model refresh failed: ${e.localizedMessage}" }
+            }
+        } }
+        wsClient.onTrainingComplete = { scope.launch {
+            syncJobs.toList().forEach { it.cancel() }
             isTraining = false
-            statusText = "Round $round finished"
+            launchSync {
+                try { model = syncEngine.pull(serverUrl); statusText = "Latest global head saved for offline use" }
+                catch (cancelled: CancellationException) { throw cancelled }
+                catch (e: Exception) { statusText = "Session ended; model refresh pending: ${e.localizedMessage}" }
+            }
+        } }
+        onDispose {
+            wsClient.onUpdateRequested = null
+            wsClient.onRoundCompleted = null
+            wsClient.onTrainingComplete = null
+            wsClient.onConnectionChanged = null
+            wsClient.disconnect()
         }
-        wsClient.onTrainingComplete = {
-            isTraining = false
-            statusText = "Model fully synced"
+    }
+    fun startScan() {
+        val current = model
+        if (current == null) { statusText = "Sync a model once before scanning. Manual categories work offline."; showFLDialog = true; return }
+        if (isScanning || isOrganizing) return
+        isScanning = true
+        scanJob = scope.launch {
+            try {
+                val result = indexer.scan(visiblePhotos, current) { progress ->
+                    scope.launch { scanSummary = progress }
+                }
+                if (model?.identity == current.identity) indexSnapshot = result
+                statusText = "Scan complete: ${result.summary.description}"
+            } catch (cancelled: CancellationException) { statusText = "Scan paused. Saved results will be reused."; throw cancelled }
+            catch (e: Exception) { statusText = "Scan failed: ${e.localizedMessage}" }
+            finally { isScanning = false; refreshKey++ }
         }
-        onDispose { wsClient.disconnect() }
+    }
+    fun organizer() = OrganizeExecutor(context, AlbumCreator(context), AppDatabase.getDatabase(context))
+    BackHandler(enabled = selectedImage == null && !showFLDialog && (selectedTab != 0 || searchQuery.isNotBlank())) {
+        selectedTab = 0; searchQuery = ""
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize()) {
         AppBackdrop(Modifier.fillMaxSize())
         Scaffold(
             containerColor = Color.Transparent,
-            topBar = {
-                if (selectedImage == null) {
-                    PhotosTopBar(
-                        searchQuery = searchQuery,
-                        onSearchQueryChange = { searchQuery = it },
-                        isTraining = isTraining,
-                        onProfileClick = { showFLDialog = true }
-                    )
-                }
-            },
-            bottomBar = {
-                if (selectedImage == null) {
-                    PhotosBottomNav(
-                        selectedTab = selectedTab,
-                        onTabSelected = { selectedTab = it }
-                    )
-                }
-            }
+            snackbarHost = { SnackbarHost(snackbar) },
+            topBar = { if (selectedImage == null && selectedTab != 2) PhotosTopBar(searchQuery, { searchQuery = it }, isTraining) { showFLDialog = true } },
+            bottomBar = { if (selectedImage == null) PhotosBottomNav(selectedTab) { selectedTab = it; searchQuery = "" } },
         ) { padding ->
-            Box(modifier = Modifier.padding(padding)) {
-                if (!hasPermission) {
-                    PermissionScreen {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            permissionLauncher.launch(arrayOf(Manifest.permission.READ_MEDIA_IMAGES))
-                        } else {
-                            permissionLauncher.launch(arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE))
-                        }
-                    }
-                } else {
-                    when (selectedTab) {
-                        0 -> PhotosScreen(
-                            photos = filteredPhotos,
-                            onImageClick = { selectedImage = it }
-                        )
-                        1 -> ExploreScreen(
-                            photos = photos,
-                            smartAlbums = smartAlbums,
-                            onImageClick = { selectedImage = it },
-                            isScanning = isScanning,
-                            onScanClick = {
-                                isScanning = true
-                                scope.launch(Dispatchers.IO) {
-                                    try {
-                                        val repo = GalleryRepository(context)
-                                        val allImages = repo.fetchRecentImages(limit = 500)
-                                        if (activeWeights == null) {
-                                            withContext(Dispatchers.Main) {
-                                                isScanning = false
-                                                statusText = "Model is not synced. Sync the model to start scanning."
-                                                showFLDialog = true
-                                            }
-                                            return@launch
-                                        }
-                                        // Best-effort backend check: confirm a
-                                        // model is actually loaded server-side.
-                                        try {
-                                            val status = RetrofitClient.getApiService(currentServerUrl, httpClient).getModelStatus()
-                                            if (!status.loaded || !status.head_present) {
-                                                withContext(Dispatchers.Main) {
-                                                    isScanning = false
-                                                    statusText = "Model is not synced. Sync the model to start scanning."
-                                                    showFLDialog = true
-                                                }
-                                                return@launch
-                                            }
-                                        } catch (_: Exception) { /* offline: trust local state */ }
-
-                                        val numClasses = activeWeights!![2].size / 256
-                                        val head = ClassificationHead(numClasses)
-                                        head.setWeightsFlat(activeWeights!!)
-                                        val feedbackStore = LocalFeedbackStore(context)
-                                        val thresholds = ThresholdResolver(feedbackStore).getThresholdsForAllClasses(numClasses)
-                                        val biasOffsets = feedbackStore.getBiasOffsets(numClasses)
-
-                                        val albumMap = mutableMapOf<Int, MutableList<Pair<GalleryImage, Float>>>()
-                                        val confidenceMap = mutableMapOf<Int, Float>()
-
-                                        for (img in allImages) {
-                                            val bitmap = repo.loadBitmap(img.uri) ?: continue
-                                            val features = featureExtractor.extractFeatures(bitmap).projection
-                                            val preds = head.forward(features, biasOffsets)
-
-                                            var bestClass = -1
-                                            var bestMargin = -1f
-
-                                            for (c in 0 until numClasses) {
-                                                val margin = preds[c] - thresholds[c]
-                                                if (margin >= 0 && margin > bestMargin) {
-                                                    bestMargin = margin
-                                                    bestClass = c
-                                                }
-                                            }
-
-                                            if (bestClass != -1) {
-                                                albumMap.getOrPut(bestClass) { mutableListOf() }.add(Pair(img, preds[bestClass]))
-                                                confidenceMap[bestClass] = (confidenceMap[bestClass] ?: 0f) + preds[bestClass]
-                                            }
-                                        }
-
-                                        val entitiesToSave = mutableListOf<ScanResultEntity>()
-                                        val finalAlbums = albumMap.map { (c, imagePairs) ->
-                                            val policy = TaxonomyConfig.getPolicyForClassIndex(c)!!
-                                            val sorted = imagePairs.sortedByDescending { it.second }
-                                            val sortedImages = sorted.map { it.first }
-                                            val avgConf = confidenceMap[c]!! / sortedImages.size
-                                            val folderPath = "${policy.category.name}/${policy.tag.name}"
-                                            sorted.forEachIndexed { pos, (img, conf) ->
-                                                entitiesToSave.add(
-                                                    ScanResultEntity(
-                                                        classIndex = c,
-                                                        tagName = policy.tag.name,
-                                                        folderPath = folderPath,
-                                                        imageUri = img.uri.toString(),
-                                                        confidence = conf,
-                                                        positionInAlbum = pos,
-                                                        avgConfidence = avgConf,
-                                                        thresholdUsed = thresholds[c]
-                                                    )
-                                                )
-                                            }
-                                            GalleryAlbum(
-                                                folderPath = folderPath,
-                                                tagName = policy.tag.name,
-                                                images = sortedImages,
-                                                averageConfidence = avgConf,
-                                                thresholdUsed = thresholds[c],
-                                                localPersonalizationAffected = false
-                                            )
-                                        }
-
-                                        // Persist the scan so results survive app exit.
-                                        try {
-                                            val dao = AppDatabase.getDatabase(context).scanResultDao()
-                                            dao.clear()
-                                            if (entitiesToSave.isNotEmpty()) dao.insertAll(entitiesToSave)
-                                        } catch (_: Exception) { /* best-effort */ }
-
-                                        withContext(Dispatchers.Main) {
-                                            smartAlbums = finalAlbums
-                                            isScanning = false
-                                            statusText = "Scan complete: ${finalAlbums.size} groups found"
-                                        }
-                                    } catch (e: Exception) {
-                                        android.util.Log.e("ScanLogic", "Scanning failed", e)
-                                        withContext(Dispatchers.Main) { 
-                                            isScanning = false 
-                                            statusText = "Scan failed: ${e.localizedMessage}"
-                                        }
-                                    }
-                                }
-                            },
-                            onAlbumClick = { album ->
-                                searchQuery = album.tagName
-                                selectedTab = 0
-                            },
-                            onOrganizeClick = {
-                                scope.launch(Dispatchers.IO) {
-                                    try {
-                                        if (activeWeights == null) {
-                                            withContext(Dispatchers.Main) {
-                                                statusText = "Model is not synced. Sync the model first."
-                                                showFLDialog = true
-                                            }
-                                            return@launch
-                                        }
-                                        isOrganizing = true
-                                        val feedbackStore = LocalFeedbackStore(context)
-                                        val executor = OrganizeExecutor(
-                                            context, featureExtractor, feedbackStore,
-                                            AlbumCreator(context), ExifTagWriter(context),
-                                            AppDatabase.getDatabase(context)
-                                        )
-                                        val outcome = executor.organize(activeWeights!!)
-                                        withContext(Dispatchers.Main) {
-                                            canUndoOrganize = true
-                                            isOrganizing = false
-                                            statusText = "Organized ${outcome.folders.size} albums, " +
-                                                    "${outcome.totalCopied} photos into Pictures/FGT/"
-                                        }
-                                    } catch (e: Exception) {
-                                        withContext(Dispatchers.Main) {
-                                            isOrganizing = false
-                                            statusText = "Organize failed: ${e.message}"
-                                        }
-                                    }
-                                }
-                            },
-                            onUndoClick = {
-                                scope.launch(Dispatchers.IO) {
-                                    try {
-                                        val feedbackStore = LocalFeedbackStore(context)
-                                        val executor = OrganizeExecutor(
-                                            context, featureExtractor, feedbackStore,
-                                            AlbumCreator(context), ExifTagWriter(context),
-                                            AppDatabase.getDatabase(context)
-                                        )
-                                        val done = executor.undoLast()
-                                        withContext(Dispatchers.Main) {
-                                            canUndoOrganize = executor.hasUndoable()
-                                            statusText = if (done) "Undid last organization" else "Nothing to undo"
-                                        }
-                                    } catch (e: Exception) {
-                                        withContext(Dispatchers.Main) { statusText = "Undo failed: ${e.message}" }
-                                    }
-                                }
-                            },
-                            canUndo = canUndoOrganize,
-                            modelReady = activeWeights != null
-                        )
-                        2 -> SearchScreen(
-                            photos = filteredPhotos,
-                            smartAlbums = smartAlbums,
-                            onImageClick = { selectedImage = it }
-                        )
-                    }
+            Column(Modifier.padding(padding)) {
+                if (hasPermission && Build.VERSION.SDK_INT >= 34 &&
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_IMAGES) != PackageManager.PERMISSION_GRANTED) {
+                    TextButton(onClick = { requestPhotoPermission() }) { Text("Selected photos only · Manage access") }
+                }
+                if (!hasPermission) PermissionScreen { requestPhotoPermission() }
+                else when (selectedTab) {
+                    0 -> PhotosScreen(filteredPhotos, { selectedImageId = it.id }, onFavorite = { image -> updateCollection {
+                        MediaStateStore.toggleFavorite(context, image.uri.toString())
+                    } }, onTrash = { image -> updateCollection {
+                        MediaStateStore.setTrashed(context, image.uri.toString(), true)
+                    } })
+                    1 -> ExploreScreen(
+                        photos = allPhotos, smartAlbums = albums, isScanning = isScanning,
+                        onScanClick = { startScan() }, onCancelScan = { scanJob?.cancel() },
+                        onAlbumClick = { searchQuery = it.tagName; selectedTab = 0 },
+                        onOrganizeClick = { showOrganizeConfirm = true },
+                        onUndoClick = { scope.launch {
+                            isOrganizing = true
+                            try {
+                                val done = organizer().undoLast()
+                                statusText = if (done) "Last copy operation undone" else "Some copies could not be removed; retry Undo"
+                            } catch (e: Exception) { statusText = "Undo failed: ${e.localizedMessage}" }
+                            finally { isOrganizing = false; refreshKey++ }
+                        } },
+                        canUndo = canUndo, modelReady = model != null, onImageClick = { selectedImageId = it.id },
+                        scanSummary = scanSummary, indexSnapshot = indexSnapshot, refreshKey = refreshKey,
+                        isOrganizing = isOrganizing, statusText = statusText,
+                    )
+                    2 -> SearchScreen(visiblePhotos, albums) { selectedImageId = it.id }
                 }
             }
         }
-
-        selectedImage?.let { image ->
-        ImageDetailScreen(
-            image = image,
-            onBack = { selectedImage = null },
-            featureExtractor = featureExtractor,
-            activeWeights = activeWeights,
-            onDelete = { img ->
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    val pendingIntent = android.provider.MediaStore.createDeleteRequest(
-                        context.contentResolver,
-                        listOf(img.uri)
-                    )
-                    deleteLauncher.launch(
-                        androidx.activity.result.IntentSenderRequest.Builder(pendingIntent.intentSender).build()
-                    )
-                } else {
-                    // Legacy delete
-                    context.contentResolver.delete(img.uri, null, null)
-                    photos = photos.filter { it.id != img.id }
-                }
-                selectedImage = null
+        selectedImage?.let { image -> key(image.uri) {
+            ImageDetailScreen(image, onBack = { selectedImageId = null; refreshKey++ }, onDelete = { deleteImage(it) },
+                featureExtractor = featureExtractor, activeWeights = model?.weights, onStateChanged = { refreshKey++ })
+        } }
+    }
+    if (showOrganizeConfirm) AlertDialog(
+        onDismissRequest = { showOrganizeConfirm = false },
+        title = { Text("Create category folders?") },
+        text = { Text("Copy only photos with a user-confirmed category into Pictures/FGT/. AI suggestions alone never create physical folders. Open a photo and set its category first. Originals are never rewritten. Copies use the source bytes Android exposes (location EXIF may be redacted); repeated copies are skipped and Undo removes created copies.") },
+        confirmButton = { TextButton(onClick = {
+            showOrganizeConfirm = false
+            scope.launch {
+                isOrganizing = true
+                try {
+                    val outcome = organizer().organize(albums)
+                    statusText = if (outcome.totalCopied == 0 && outcome.failedCount == 0)
+                        "No new copies: confirm categories first, or these photos are already organized."
+                    else "Created ${outcome.totalCopied} copies in ${outcome.folders.size} folders" +
+                        if (outcome.failedCount > 0) "; ${outcome.failedCount} copies failed" else ""
+                } catch (e: Exception) { statusText = "Organize failed: ${e.localizedMessage}" }
+                finally { isOrganizing = false; refreshKey++ }
             }
-        )
-    }
-    }
+        }) { Text("Create copies") } },
+        dismissButton = { TextButton(onClick = { showOrganizeConfirm = false }) { Text("Cancel") } },
+    )
+    if (showFLDialog) FLSyncDialog(
+        statusText, isConnected, isTraining,
+        initialCode = if (token.isBlank()) "" else "$serverUrl@$token",
+        onDismiss = { showFLDialog = false },
+        onConnect = { code -> val details = parseConnectionDetails(code, serverUrl); connect(details.serverUrl, details.token.uppercase()) },
+        onDisconnect = {
+            syncJobs.toList().forEach { it.cancel() }; wsClient.disconnect(); isTraining = false
+            prefs.edit().remove("last_access_token").apply(); token = ""
+        },
+    )
+}
 
-    if (showFLDialog) {
-        FLSyncDialog(
-            statusText = statusText,
-            isConnected = isConnected,
-            isTraining = isTraining,
-            initialCode = savedCode,
-            onDismiss = { showFLDialog = false },
-            onConnect = { code ->
-                scope.launch(Dispatchers.IO) {
-                    try {
-                        val connection = parseConnectionDetails(code, defaultServerUrl)
-                        val tokenOnly = if (code.contains("@")) code.substringAfter("@").trim().uppercase() else code.trim().uppercase()
-                        val url = connection.serverUrl
-
-                        val prefs = context.getSharedPreferences("fgt_prefs", Context.MODE_PRIVATE)
-                        prefs.edit()
-                            .putString("last_server_url", url)
-                            .putString("last_access_token", tokenOnly)
-                            .apply()
-
-                        currentServerUrl = url
-                        accessCode = tokenOnly
-
-                        val apiService = RetrofitClient.getApiService(url, httpClient)
-                        val reg = apiService.register(tokenOnly, RegisterRequest(Build.MODEL, "User-${clientId.take(4)}", clientId))
-                        TagSignalSender.configure(apiService, tokenOnly, reg.client_id)
-                        
-                        val response = apiService.getCurrentModel(0)
-                        val serverVersion = response.headers()["X-Model-Version"]?.toIntOrNull() ?: reg.model_version
-                        activeWeights = WeightSerializer.deserialize(response.body()?.string() ?: "")
-                        currentModelVersion = serverVersion
-                        ModelStateStore.saveWeights(context, activeWeights!!)
-                        ModelStateStore.saveModelVersion(context, serverVersion)
-
-                        prefs.edit()
-                            .putString("last_registered_client_id", reg.client_id)
-                            .apply()
-
-                        withContext(Dispatchers.Main) {
-                            wsClient.connect(url, reg.client_id, tokenOnly)
-                            registeredClientId = reg.client_id
-                            statusText = "Opening secure connection..."
-                        }
-                    } catch (e: Exception) {
-                        withContext(Dispatchers.Main) { statusText = "Sync failed: ${e.message}" }
-                    }
-                }
-            },
-            onDisconnect = {
-                wsClient.disconnect()
-                isConnected = false
-                isTraining = false
-                statusText = "Ready to sync"
-            }
-        )
-    }
+private fun hasPhotoPermission(context: Context): Boolean = when {
+    Build.VERSION.SDK_INT >= 34 -> ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED ||
+        ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) == PackageManager.PERMISSION_GRANTED
+    Build.VERSION.SDK_INT >= 33 -> ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED
+    else -> ContextCompat.checkSelfPermission(context, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -899,68 +482,6 @@ fun PhotosTopBar(
             }
         }
     )
-}
-
-/**
- * Rebuild the persisted Scan & Group albums from [ScanResultEntity] rows.
- * This is the "output" that must survive simple app exit.
- */
-private suspend fun restoreScanResults(
-    context: Context,
-    photos: List<GalleryImage>
-): List<GalleryAlbum> {
-    val entities = AppDatabase.getDatabase(context).scanResultDao().getAll()
-    if (entities.isEmpty()) return emptyList()
-    val byUri = photos.associateBy { it.uri.toString() }
-    return entities
-        .groupBy { it.classIndex }
-        .mapNotNull { (_, rows) ->
-            val images = rows.mapNotNull { byUri[it.imageUri] }
-            if (images.isEmpty()) return@mapNotNull null
-            val first = rows.first()
-            GalleryAlbum(
-                folderPath = first.folderPath,
-                tagName = first.tagName,
-                images = images,
-                averageConfidence = first.avgConfidence,
-                thresholdUsed = first.thresholdUsed,
-                localPersonalizationAffected = false
-            )
-        }
-}
-
-/**
- * Restore the classification head (activeWeights) from disk.
- * This is the primary "internal memory" for the loaded model.
- * Called from multiple LaunchedEffects so the model is never lost on simple exit.
- */
-private suspend fun restoreModelFromDisk(context: Context): Pair<List<FloatArray>?, Int> {
-    return try {
-        val weights = ModelStateStore.loadWeights(context)
-        val version = ModelStateStore.loadModelVersion(context)
-        if (weights != null && weights.size == 4) {
-            Pair(weights, version)
-        } else {
-            Pair(null, 0)
-        }
-    } catch (_: Exception) {
-        Pair(null, 0)
-    }
-}
-
-/**
- * Restore smart albums ("output") from Room DB.
- * Unconditionally hydrates from persisted scan results whenever photos are present.
- */
-private suspend fun restoreSmartAlbumsFromDisk(
-    context: Context,
-    photos: List<GalleryImage>
-): List<GalleryAlbum> {
-    return try {
-        restoreScanResults(context, photos)
-    } catch (_: Exception) {
-        emptyList()
-    }
 }
 
 @Composable
@@ -1074,7 +595,7 @@ fun FLSyncDialog(
                 }
                 Spacer(Modifier.height(16.dp))
                 Text(
-                    if (isConnected) statusText else "Enter the 8-character server access token to sync the model. Your photos never leave this device.",
+                    statusText,
                     style = MaterialTheme.typography.bodyMedium, color = FGTColors.TextSecondary
                 )
                 if (isTraining) {
@@ -1086,28 +607,16 @@ fun FLSyncDialog(
                     OutlinedTextField(
                         value = codeInput,
                         onValueChange = { codeInput = it; codeError = null },
-                        label = { Text("Access Token (8 chars)") },
-                        placeholder = { Text("e.g. ABCD2345") },
+                        label = { Text("Server address@token") },
+                        placeholder = { Text("192.168.1.10:8000@ABCD2345") },
                         isError = codeError != null,
                         supportingText = codeError?.let { { Text(it, color = FGTColors.Error) } }
                             ?: {
                                 Text(
-                                    "8-character alphanumeric token from server dashboard.",
+                                    "Use address@token from the server. A token alone reuses the last address.",
                                     color = FGTColors.TextSecondary
                                 )
                             },
-                        trailingIcon = {
-                            IconButton(onClick = {
-                                codeInput = AccessCodeGenerator.generate()
-                                codeError = null
-                            }) {
-                                Icon(
-                                    Icons.Default.Refresh,
-                                    contentDescription = "Generate access token",
-                                    tint = FGTColors.AccentPrimary
-                                )
-                            }
-                        },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -1137,7 +646,7 @@ fun FLSyncDialog(
 fun PermissionScreen(onRequest: () -> Unit) {
     EmptyState(
         title = "Allow access to your photos",
-        message = "To organize your gallery automatically, FGT needs permission to see your photos. Your photos never leave this device.",
+        message = "Grant full or selected-photo access. Browsing is local and does not need a server. Classification never uploads your images.",
         actionLabel = "Allow Access",
         onAction = onRequest
     )

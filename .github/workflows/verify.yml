@@ -1,0 +1,62 @@
+name: Verify source and model contract
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cpu-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      OPENBLAS_NUM_THREADS: "1"
+      OMP_NUM_THREADS: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            server/requirements.txt
+            requirements-dev.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Install verification dependencies
+        run: |
+          python -m pip install -r requirements-dev.txt
+          npm install --prefix .cache/kotlin --no-audit --no-fund kotlin-compiler@2.2.20
+      - name: Exact backbone on pinned public real images
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python -m scripts.smoke_backbone --download --output results/backbone_smoke.json --features .cache/backbone_smoke.npz
+      - name: Recompute legacy cache metrics without modifying deployed models
+        run: python -m experiments.verify_model --output results/artifact_evaluation.json
+      - name: Controlled cached-feature BOFL experiment (not phones)
+        run: python -m experiments.bofl_benchmark --output-dir .cache/ci-bofl --plots-dir .cache/ci-bofl/assets
+      - name: Python safety, BOFL reproduction and REST WebSocket integration
+        run: python -m pytest -q --junitxml=results/tests.xml
+      - name: Production Kotlin JVM math and syntax (not an Android build)
+        run: python -m scripts.check_kotlin_core --kotlinc .cache/kotlin/node_modules/kotlin-compiler/bin/kotlinc --output results/kotlin_core.json
+      - name: Dashboard syntax and evidence index
+        run: |
+          node --check server/dashboard/dashboard.js
+          python -m scripts.summarize_checks
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cpu-verification-evidence
+          path: |
+            results/
+            .cache/ci-bofl/
+          include-hidden-files: true
+          if-no-files-found: error

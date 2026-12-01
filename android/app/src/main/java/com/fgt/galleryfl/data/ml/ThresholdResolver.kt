@@ -14,8 +14,10 @@ class ThresholdResolver(private val feedbackStore: FeedbackStore) {
             fallbackThreshold
         }
 
-        // 1. local threshold override
-        return feedbackStore.getThresholdOverride(classIndex, defaultThreshold)
+        // Feedback can make abstention stricter, never unlock an unsupported
+        // category or lower an unevaluated gate through repeated confirmations.
+        if (defaultThreshold > 1f) return defaultThreshold
+        return maxOf(defaultThreshold, feedbackStore.getThresholdOverride(classIndex, defaultThreshold))
     }
 
     suspend fun getThresholdsForAllClasses(numClasses: Int): FloatArray {

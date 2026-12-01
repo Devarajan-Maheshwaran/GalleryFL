@@ -1,7 +1,7 @@
 package com.fgt.galleryfl.ui.screens
 
-import android.content.Intent
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
@@ -13,6 +13,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -38,13 +39,16 @@ import com.fgt.galleryfl.data.local.GalleryRepository
 import com.fgt.galleryfl.data.local.LocalFeedbackStore
 import com.fgt.galleryfl.data.local.MediaStateEntity
 import com.fgt.galleryfl.data.local.MediaStateStore
+import com.fgt.galleryfl.data.local.PhotoActions
 import com.fgt.galleryfl.data.local.RecordTagFeedbackUseCase
+import com.fgt.galleryfl.data.ml.ClassificationPolicy
+import com.fgt.galleryfl.data.ml.ThresholdResolver
 import com.fgt.galleryfl.data.ml.ClassificationHead
 import com.fgt.galleryfl.data.ml.FeatureExtractor
 import com.fgt.galleryfl.data.ml.HeatmapGenerator
-import com.fgt.galleryfl.data.network.TagSignalSender
 import com.fgt.galleryfl.data.taxonomy.TaxonomyConfig
 import com.fgt.galleryfl.ui.theme.FGTColors
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -59,7 +63,8 @@ fun ImageDetailScreen(
     onBack: () -> Unit,
     onDelete: (GalleryImage) -> Unit,
     featureExtractor: FeatureExtractor,
-    activeWeights: List<FloatArray>?
+    activeWeights: List<FloatArray>?,
+    onStateChanged: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -71,34 +76,40 @@ fun ImageDetailScreen(
     var predictedTag by remember { mutableStateOf<String?>(null) }
     var predictedClassIndex by remember { mutableStateOf(-1) }
     var showCorrectionDialog by remember { mutableStateOf(false) }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
+    var showMenu by remember { mutableStateOf(false) }
+    var feedbackRevision by remember { mutableIntStateOf(0) }
+    var predictionStatus by remember { mutableStateOf("Unclassified") }
+    BackHandler {
+        when {
+            showInfo -> showInfo = false
+            showHeatmap -> showHeatmap = false
+            else -> onBack()
+        }
+    }
 
     // For You organizational state: Favorites / Archive / Trash.
     var mediaState by remember { mutableStateOf<MediaStateEntity?>(null) }
     LaunchedEffect(image.uri) {
         mediaState = try {
             AppDatabase.getDatabase(context).mediaStateDao().getForUri(image.uri.toString())
-        } catch (_: Exception) {
-            null
-        }
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { null }
     }
 
-    fun toggleFavorite() = scope.launch(Dispatchers.IO) {
-        MediaStateStore.setFavorite(context, image.uri.toString(), mediaState?.favorite != true)
-        val updated = AppDatabase.getDatabase(context).mediaStateDao().getForUri(image.uri.toString())
-        withContext(Dispatchers.Main) { mediaState = updated }
+    fun updateMediaState(action: suspend () -> Unit) = scope.launch {
+        try {
+            mediaState = withContext(Dispatchers.IO) {
+                action()
+                AppDatabase.getDatabase(context).mediaStateDao().getForUri(image.uri.toString())
+            }
+            onStateChanged()
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (e: Exception) { Toast.makeText(context, "Could not save photo state", Toast.LENGTH_SHORT).show() }
     }
-
-    fun toggleArchive() = scope.launch(Dispatchers.IO) {
-        MediaStateStore.setArchived(context, image.uri.toString(), mediaState?.archived != true)
-        val updated = AppDatabase.getDatabase(context).mediaStateDao().getForUri(image.uri.toString())
-        withContext(Dispatchers.Main) { mediaState = updated }
-    }
-
-    fun toggleTrash() = scope.launch(Dispatchers.IO) {
-        MediaStateStore.setTrashed(context, image.uri.toString(), mediaState?.trashed != true)
-        val updated = AppDatabase.getDatabase(context).mediaStateDao().getForUri(image.uri.toString())
-        withContext(Dispatchers.Main) { mediaState = updated }
-    }
+    fun toggleFavorite() = updateMediaState { MediaStateStore.toggleFavorite(context, image.uri.toString()) }
+    fun toggleArchive() = updateMediaState { MediaStateStore.toggleArchived(context, image.uri.toString()) }
+    fun toggleTrash() = updateMediaState { MediaStateStore.toggleTrashed(context, image.uri.toString()) }
 
     // Flick-to-dismiss state.
     val dragOffsetY = remember { mutableStateOf(0f) }
@@ -108,34 +119,46 @@ fun ImageDetailScreen(
     val bgAlpha = (1f - (abs(drag) / 800f)).coerceIn(0f, 1f)
     val scale = 1f - min(0.25f, abs(drag) / 800f)
 
-    // Predict the tag once when the photo opens (decoupled from the heatmap
-    // toggle) so the correction chips are always available.
-    LaunchedEffect(image.id) {
-        if (activeWeights == null) return@LaunchedEffect
-        withContext(Dispatchers.IO) {
-            try {
-                val repo = GalleryRepository(context)
-                val bmp = repo.loadBitmap(image.uri) ?: return@withContext
-                val features = featureExtractor.extractFeatures(bmp)
-                val numClasses = activeWeights[2].size / 256
-                val head = ClassificationHead(numClasses)
-                head.setWeightsFlat(activeWeights)
-                val preds = head.forward(features.projection)
-                val topClass = preds.indices.maxByOrNull { preds[it] } ?: -1
-                val tag = if (topClass >= 0) TaxonomyConfig.modelTags.getOrNull(topClass) else null
-                withContext(Dispatchers.Main) {
-                    predictedClassIndex = topClass
-                    predictedTag = tag?.name
-                    tag?.id?.let { TagSignalSender.emit(listOf(it)) }
-                }
-            } catch (_: Exception) {
-                // Prediction is best-effort; ignore failures.
-            }
+    // Apply explicit feedback BEFORE inference. A rejection also persists and
+    // cannot be undone by reopening the image or running another scan.
+    LaunchedEffect(image.id, activeWeights, feedbackRevision) {
+        predictedTag = null
+        predictedClassIndex = -1
+        val feedback = try { AppDatabase.getDatabase(context).feedbackDao().getFeedbackForImage(image.id) }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { predictionStatus = "Unclassified · saved categories unavailable"; return@LaunchedEffect }
+        if (feedback != null) {
+            if (feedback.isConfirmed && feedback.classIndex in TaxonomyConfig.modelTags.indices) {
+                predictedClassIndex = feedback.classIndex
+                predictedTag = TaxonomyConfig.modelTags[feedback.classIndex].name
+                predictionStatus = "Saved category"
+            } else predictionStatus = "Unclassified · previous tag removed"
+            return@LaunchedEffect
         }
+        val weights = activeWeights ?: run { predictionStatus = "Unclassified · set a category or sync a model"; return@LaunchedEffect }
+        predictionStatus = "Checking category…"
+        try {
+            val result = withContext(Dispatchers.IO) {
+                val bitmap = GalleryRepository(context).loadBitmap(image.uri) ?: error("Photo could not be decoded")
+                try {
+                    val head = ClassificationHead(TaxonomyConfig.NUM_CLASSES).apply { setWeightsFlat(weights) }
+                    val probabilities = head.forward(featureExtractor.extractFeatures(bitmap).projection)
+                    val thresholds = ThresholdResolver(LocalFeedbackStore(context)).getThresholdsForAllClasses(TaxonomyConfig.NUM_CLASSES)
+                    ClassificationPolicy.select(probabilities, thresholds)?.let { it to probabilities[it] }
+                } finally { bitmap.recycle() }
+            }
+            if (result == null) predictionStatus = "Unclassified · uncertain suggestion"
+            else {
+                predictedClassIndex = result.first
+                predictedTag = TaxonomyConfig.modelTags[result.first].name
+                predictionStatus = "Suggestion · score ${"%.2f".format(result.second)}"
+            }
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (e: Exception) { predictionStatus = "Unclassified · could not run inference" }
     }
 
     // Recompute the GradCAM-style heatmap only when the toggle is on.
-    LaunchedEffect(showHeatmap, image.id) {
+    LaunchedEffect(showHeatmap, image.id, activeWeights) {
         if (!showHeatmap) {
             heatmap = null
             return@LaunchedEffect
@@ -145,7 +168,7 @@ fun ImageDetailScreen(
             try {
                 val repo = GalleryRepository(context)
                 val bmp = repo.loadBitmap(image.uri) ?: return@withContext
-                val features = featureExtractor.extractFeatures(bmp)
+                val features = try { featureExtractor.extractFeatures(bmp) } finally { bmp.recycle() }
                 val numClasses = activeWeights[2].size / 256
                 val head = ClassificationHead(numClasses)
                 head.setWeightsFlat(activeWeights)
@@ -153,8 +176,12 @@ fun ImageDetailScreen(
                 val topClass = preds.indices.maxByOrNull { preds[it] } ?: -1
                 val hm = HeatmapGenerator(head).generateHeatmap(features.spatialMap, topClass)
                 withContext(Dispatchers.Main) { heatmap = hm }
-            } catch (_: Exception) {
-                // Heatmap is best-effort; ignore failures.
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    showHeatmap = false
+                    Toast.makeText(context, "Saliency unavailable for this photo", Toast.LENGTH_SHORT).show()
+                }
             }
         }
     }
@@ -176,52 +203,24 @@ fun ImageDetailScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = {
-                        if (activeWeights != null) showHeatmap = !showHeatmap
-                        else showInfo = true
-                    }) {
-                        Icon(
-                            imageVector = if (showHeatmap) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-                            contentDescription = "Toggle heatmap",
-                            tint = if (showHeatmap) FGTColors.AccentPrimary else Color.White
-                        )
-                    }
-                    IconButton(onClick = {
-                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                            type = "image/*"
-                            putExtra(Intent.EXTRA_STREAM, image.uri)
-                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        }
-                        context.startActivity(Intent.createChooser(shareIntent, "Share Image"))
-                    }) {
+                    IconButton(onClick = { PhotoActions.share(context, image) }) {
                         Icon(Icons.Default.Share, contentDescription = "Share")
                     }
-                    IconButton(onClick = { showInfo = !showInfo }) {
-                        Icon(Icons.Default.Info, contentDescription = "Info")
-                    }
                     IconButton(onClick = { toggleFavorite() }) {
-                        Icon(
-                            Icons.Default.Favorite,
-                            contentDescription = "Favorite",
-                            tint = if (mediaState?.favorite == true) FGTColors.AccentPrimary else Color.White
-                        )
+                        Icon(Icons.Default.Favorite, contentDescription = "Toggle favorite",
+                            tint = if (mediaState?.favorite == true) FGTColors.AccentPrimary else Color.White)
                     }
-                    IconButton(onClick = { toggleArchive() }) {
-                        Icon(
-                            Icons.Default.Archive,
-                            contentDescription = "Archive",
-                            tint = if (mediaState?.archived == true) FGTColors.AccentPrimary else Color.White
-                        )
-                    }
-                    IconButton(onClick = { toggleTrash() }) {
-                        Icon(
-                            Icons.Outlined.DeleteOutline,
-                            contentDescription = "Trash",
-                            tint = if (mediaState?.trashed == true) FGTColors.AccentPrimary else Color.White
-                        )
-                    }
-                    IconButton(onClick = { onDelete(image) }) {
-                        Icon(Icons.Default.Delete, contentDescription = "Delete", tint = FGTColors.Error)
+                    Box {
+                        IconButton(onClick = { showMenu = true }) { Icon(Icons.Default.MoreVert, contentDescription = "More actions") }
+                        DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                            DropdownMenuItem(text = { Text("Set category") }, onClick = { showMenu = false; showCorrectionDialog = true })
+                            DropdownMenuItem(text = { Text("Photo info") }, onClick = { showMenu = false; showInfo = !showInfo })
+                            DropdownMenuItem(text = { Text(if (mediaState?.archived == true) "Unarchive" else "Archive") }, onClick = { showMenu = false; toggleArchive() })
+                            DropdownMenuItem(text = { Text(if (mediaState?.trashed == true) "Restore from app Trash" else "Move to app Trash") }, onClick = { showMenu = false; toggleTrash() })
+                            DropdownMenuItem(text = { Text("Approximate saliency") }, enabled = activeWeights != null,
+                                onClick = { showMenu = false; showHeatmap = !showHeatmap })
+                            DropdownMenuItem(text = { Text("Delete from device…", color = FGTColors.Error) }, onClick = { showMenu = false; showDeleteConfirm = true })
+                        }
                     }
                 }
             )
@@ -238,6 +237,7 @@ fun ImageDetailScreen(
                         onVerticalDrag = { _, dragAmount ->
                             if (!isDismissing) dragOffsetY.value += dragAmount
                         },
+                        onDragCancel = { dragOffsetY.value = 0f },
                         onDragEnd = {
                             if (abs(dragOffsetY.value) > dismissPx) {
                                 isDismissing = true
@@ -289,7 +289,7 @@ fun ImageDetailScreen(
                     shape = MaterialTheme.shapes.small
                 ) {
                     Text(
-                        "Predicted: $predictedTag",
+                        "Approximate saliency · not a verified explanation",
                         style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                     )
@@ -298,7 +298,7 @@ fun ImageDetailScreen(
 
             // Inline smart-tag chip with correction (user rejects -> local FL
             // correction is logged and the on-device model fine-tunes during the next FL round).
-            if (predictedTag != null) {
+            run {
                 Surface(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -313,10 +313,10 @@ fun ImageDetailScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            predictedTag!!.replace("_", " "),
+                            if (predictedTag != null) "$predictionStatus: $predictedTag" else predictionStatus,
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Medium,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            modifier = Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 6.dp)
                         )
                         IconButton(onClick = { showCorrectionDialog = true }) {
                             Icon(
@@ -325,7 +325,7 @@ fun ImageDetailScreen(
                                 tint = FGTColors.AccentPrimary,
                             )
                         }
-                        IconButton(
+                        if (predictedClassIndex >= 0) IconButton(
                             onClick = {
                                 scope.launch(Dispatchers.IO) {
                                     try {
@@ -334,6 +334,11 @@ fun ImageDetailScreen(
                                         RecordTagFeedbackUseCase(store, dao)
                                             .recordRejected(image.id, predictedClassIndex)
                                         withContext(Dispatchers.Main) {
+                                            predictedClassIndex = -1
+                                            predictedTag = null
+                                            predictionStatus = "Unclassified · tag removed"
+                                            feedbackRevision++
+                                            onStateChanged()
                                             showCorrectionDialog = true
                                             Toast.makeText(
                                                 context,
@@ -341,7 +346,9 @@ fun ImageDetailScreen(
                                                 Toast.LENGTH_SHORT
                                             ).show()
                                         }
-                                    } catch (_: Exception) {
+                                    } catch (cancelled: CancellationException) { throw cancelled }
+                                    catch (e: Exception) {
+                                        withContext(Dispatchers.Main) { Toast.makeText(context, "Could not save feedback", Toast.LENGTH_SHORT).show() }
                                     }
                                 }
                             }
@@ -375,6 +382,13 @@ fun ImageDetailScreen(
         }
     }
 
+    if (showDeleteConfirm) AlertDialog(
+        onDismissRequest = { showDeleteConfirm = false },
+        title = { Text("Delete this photo from the device?") },
+        text = { Text("This is different from app Trash. Device deletion may not be reversible.") },
+        confirmButton = { TextButton(onClick = { showDeleteConfirm = false; onDelete(image) }) { Text("Delete", color = FGTColors.Error) } },
+        dismissButton = { TextButton(onClick = { showDeleteConfirm = false }) { Text("Cancel") } },
+    )
     if (showCorrectionDialog) {
         AlertDialog(
             onDismissRequest = { showCorrectionDialog = false },
@@ -395,17 +409,21 @@ fun ImageDetailScreen(
                                             previousClass,
                                             classIndex,
                                         )
-                                        TagSignalSender.emit(listOf(tag.id))
                                         withContext(Dispatchers.Main) {
                                             predictedClassIndex = classIndex
                                             predictedTag = tag.name
+                                            predictionStatus = "Saved category"
+                                            feedbackRevision++
+                                            onStateChanged()
                                             Toast.makeText(
                                                 context,
-                                                "Correction saved for the next private FL round.",
+                                                "Category saved on this device. It overrides suggestions.",
                                                 Toast.LENGTH_SHORT,
                                             ).show()
                                         }
-                                    } catch (_: Exception) {
+                                    } catch (cancelled: CancellationException) { throw cancelled }
+                                    catch (e: Exception) {
+                                        withContext(Dispatchers.Main) { Toast.makeText(context, "Could not save feedback", Toast.LENGTH_SHORT).show() }
                                     }
                                 }
                             },

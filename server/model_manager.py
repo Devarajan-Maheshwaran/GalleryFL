@@ -1,4 +1,5 @@
 import base64
+import hashlib
 import json
 import logging
 import os
@@ -11,9 +12,10 @@ from typing import List, Tuple
 import numpy as np
 
 from taxonomy_parser import TaxonomyParser, get_model_schema
+from runtime import DATA_DIR, SERVER_DIR
 
-BASE_DIR = Path(__file__).resolve().parent
-RUNTIME_DATA_DIR = Path(os.environ.get("FGT_DATA_DIR", BASE_DIR)).expanduser().resolve()
+BASE_DIR = SERVER_DIR
+RUNTIME_DATA_DIR = DATA_DIR
 try:
     taxonomy = TaxonomyParser(BASE_DIR / "taxonomy.json")
     CLASS_LABELS = taxonomy.model_labels
@@ -60,6 +62,13 @@ class ModelManager:
                 f"Schema num_classes mismatch: expected {NUM_CLASSES}, "
                 f"got {schema_data.get('num_classes')}"
             )
+        self.input_preprocessing = schema_data.get("input_preprocessing", "legacy_double_normalization_v1")
+        if self.input_preprocessing not in {"legacy_double_normalization_v1", "embedded_raw_rgb_v2"}:
+            raise RuntimeError("Unsupported input preprocessing profile")
+        self.backbone_sha256 = hashlib.sha256((Path(self.model_dir) / "base_model.tflite").read_bytes()).hexdigest()
+        expected_hash = schema_data.get("backbone_sha256")
+        if expected_hash and expected_hash != self.backbone_sha256:
+            raise RuntimeError("Backbone checksum differs from the head schema")
         labels = schema_data.get("labels")
         if labels is not None and labels != CLASS_LABELS:
             raise RuntimeError(f"Schema labels mismatch: expected {CLASS_LABELS}, got {labels}")
@@ -98,46 +107,47 @@ class ModelManager:
                     if not np.all(np.isfinite(value)):
                         raise ValueError(f"Non-finite values in {name}")
                     weights.append(value)
+                saved_version = int(data["model_version"]) if "model_version" in data else None
             self.global_weights = weights
             version_path = Path(self.model_dir) / "model_version.txt"
-            if target_snapshot == active_snapshot and version_path.exists():
+            if saved_version is not None:
+                if saved_version < 1:
+                    raise ValueError("Invalid checkpoint version")
+                self.current_version = saved_version
+            elif target_snapshot == active_snapshot and version_path.exists():
                 self.current_version = int(version_path.read_text(encoding="utf-8").strip())
             else:
                 self.current_version = 1
+            if not 1 <= self.current_version <= 2147483647:
+                raise ValueError("Model version is outside the Android integer contract")
             logging.info("Loaded model weights v%s from %s", self.current_version, target_snapshot)
         except Exception as exc:
             raise RuntimeError(f"Failed to load saved weights from {target_snapshot}: {exc}") from exc
 
-    def _save_snapshot(self) -> None:
+    def _save_snapshot(self, weights, version: int) -> None:
+        """The NPZ is the atomic commit record: tensors AND version together.
+
+        model_version.txt remains a best-effort legacy mirror, not the source
+        of truth after the first new-format commit.
+        """
         snapshot_path = Path(self.model_dir) / "head_weights.npz"
-        payload = {name: weight for (name, _), weight in zip(LAYER_SCHEMA, self.global_weights)}
+        payload = {name: weight for (name, _), weight in zip(LAYER_SCHEMA, weights)}
+        payload["model_version"] = np.asarray(version, dtype=np.int64)
         temp_name = None
         try:
             with tempfile.NamedTemporaryFile(dir=self.model_dir, suffix=".npz", delete=False) as handle:
                 temp_name = handle.name
                 np.savez_compressed(handle, **payload)
+                handle.flush()
+                os.fsync(handle.fileno())
             os.replace(temp_name, snapshot_path)
         finally:
             if temp_name and os.path.exists(temp_name):
                 os.unlink(temp_name)
-        version_path = Path(self.model_dir) / "model_version.txt"
-        version_temp = None
         try:
-            with tempfile.NamedTemporaryFile(
-                dir=self.model_dir,
-                mode="w",
-                encoding="utf-8",
-                suffix=".txt",
-                delete=False,
-            ) as handle:
-                version_temp = handle.name
-                handle.write(f"{self.current_version}\n")
-                handle.flush()
-                os.fsync(handle.fileno())
-            os.replace(version_temp, version_path)
-        finally:
-            if version_temp and os.path.exists(version_temp):
-                os.unlink(version_temp)
+            (Path(self.model_dir) / "model_version.txt").write_text(f"{version}\n", encoding="utf-8")
+        except OSError:
+            logging.warning("Legacy version mirror could not be written; NPZ commit is authoritative")
 
     def get_serialized_weights(self) -> str:
         byte_chunks = []
@@ -149,7 +159,15 @@ class ModelManager:
 
     def deserialize_weights(self, encoded: str) -> List[np.ndarray]:
         try:
-            combined = zlib.decompress(base64.b64decode(encoded, validate=True))
+            expected_bytes = sum(4 + int(np.prod(shape)) * 4 for _, shape in LAYER_SCHEMA)
+            if len(encoded) > 2 * expected_bytes:
+                raise ValueError("Encoded payload exceeds head contract")
+            compressed = base64.b64decode(encoded, validate=True)
+            decoder = zlib.decompressobj()
+            combined = decoder.decompress(compressed, expected_bytes + 1)
+            if (len(combined) != expected_bytes or not decoder.eof or decoder.unconsumed_tail
+                    or decoder.unused_data):
+                raise ValueError("Invalid decompressed size or trailing compressed data")
         except Exception as exc:
             raise ValueError("Payload is not valid base64/zlib data") from exc
         offset = 0
@@ -176,7 +194,10 @@ class ModelManager:
     def get_schema(self) -> dict:
         return {
             "schema_version": 1,
-            "serialization": "zlib(base64(little_endian_uint32_length + little_endian_float32_tensor))*",
+            "serialization": "base64(zlib(concat(uint32_le_byte_length + float32_le_tensor)))",
+            "input_preprocessing": self.input_preprocessing,
+            "trainable_layers": ["w2", "b2"],
+            "backbone_sha256": self.backbone_sha256,
             "task": "single_label_multiclass",
             "decision_rule": "argmax",
             "num_classes": NUM_CLASSES,
@@ -197,12 +218,13 @@ class ModelManager:
                 raise ValueError(f"{name}: expected {shape}, got {array.shape}")
             if not np.all(np.isfinite(array)):
                 raise ValueError(f"{name}: contains non-finite values")
-            validated.append(array)
-        if self.global_weights:
-            self.last_delta = [new - old for new, old in zip(validated, self.global_weights)]
+            validated.append(array.copy())
+        next_version = self.current_version + 1
+        delta = [new - old for new, old in zip(validated, self.global_weights)]
+        self._save_snapshot(validated, next_version)
+        self.last_delta = delta
         self.global_weights = validated
-        self.current_version += 1
-        self._save_snapshot()
+        self.current_version = next_version
         logging.info("Global model updated to v%s", self.current_version)
 
     def get_serialized_delta(self) -> str:

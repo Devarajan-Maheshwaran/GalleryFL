@@ -44,5 +44,12 @@
       "dtype": "float32"
     }
   ],
-  "feature_normalization": "folded_into_w1_b1"
+  "feature_normalization": "folded_into_w1_b1",
+  "input_preprocessing": "legacy_double_normalization_v1",
+  "backbone_sha256": "24d30971cb279c7aeaf5700dafc8c3aa558a172a4fcd8436149f033a24687e50",
+  "trainable_layers": [
+    "w2",
+    "b2"
+  ],
+  "preprocessing_note": "Compatibility profile of the historical Android client, not a claim of correct raw-RGB normalization. A corrected profile requires newly extracted image features and a matching retrained head."
 }

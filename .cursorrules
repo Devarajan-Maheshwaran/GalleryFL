@@ -1,0 +1,41 @@
+# GalleryFL repository conventions
+
+## Temporary work
+- Put every temporary test/debug script and one-off asset generator in /scratch/.
+- Create scratch/ before using it; Git does not preserve empty ignored directories.
+- Delete temporary scripts immediately after their verification is complete, including on failure.
+- Keep scratch/ ignored. Never commit it, local environments, private images, tokens, or generated datasets.
+- A durable regression check belongs in tests/, not scratch/.
+
+## Keep responsibilities separate
+- server/: live coordinator, runtime support, dashboard, models and existing launchers.
+- experiments/: reusable offline research, head retraining, evaluation and analytical references.
+- scripts/: repeatable verification and evidence-generation commands.
+- tests/: permanent unit/integration tests, Kotlin harnesses and fixture provenance.
+- results/: execution-backed reports, not invented examples or placeholder results.
+- docs/SRS.md: detailed contracts, limitations and reproduction instructions.
+- README.md: concise academic overview, simple diagrams, necessary measurements and honest status.
+- Do not add extra Markdown reports unless specifically requested; use existing documentation.
+
+## Project positioning
+- Present GalleryFL as a two-stage engineering-to-verification project. Stage 1 is the Android/TFLite + Python coordinator prototype; Stage 2 is the separate controlled Python BOFL cached-feature benchmark.
+- Attribute earlier informal physical-phone trials to the author's account. Do not present those observations as measured convergence or as on-device BOFL results.
+- Never relabel the Stage 1 MLP as LoRA. Stage 2 explicitly implements W0 + B @ A and must not modify/deploy to the Android model or coordinator.
+- Keep weak/negative outcomes, attack false negatives and honest-client false rejection prominent. Do not search seeds or tune defaults to manufacture a winner.
+- Stage 2 baselines apply each stale endpoint immediately with equal server/client factor averaging, no lag weight or gate. Only BOFL waits for K arrivals. Compare the shared job budget, not unequal server-round counts.
+- Use no test-count bragging, academic hype or unsupported deployment/privacy claims. Preserve precise evidence boundaries.
+- Stage 2 seeded Gaussian noise and traces are research instrumentation, not private releases. Adapt clipping from already released noisy payloads, not unaccounted raw private norm statistics.
+
+## Safe changes and research integrity
+- Trace imports AND launchers, CLI commands, tests and CI before moving or deleting a file.
+- Never call a standalone experiment or verification command dead merely because it is not imported.
+- Obtain explicit approval before deleting research code, datasets, model artifacts or evidence.
+- Keep live server launch paths and Android/server API compatibility during organizational changes.
+- Preserve the existing TFLite and four-tensor head contract unless an explicit request changes that scope.
+- Never change input normalization without a matching freshly extracted, retrained and validated head.
+- No fabricated accuracy, ablations, convergence curves, privacy guarantees or phone performance claims.
+- Distinguish smoke/unit tests from accuracy experiments and phone/Windows acceptance.
+- Regenerate reports by executing their producing commands; do not relabel historical commands or metrics by hand.
+- Run research/verification modules from the repository root with python -m experiments.<module> or python -m scripts.<module>.
+- Update imports, fixture paths, CI, documentation and Windows packaging references together when moving files.
+- Keep the README free of Unicode emojis; use restrained local SVG illustrations/icons.
