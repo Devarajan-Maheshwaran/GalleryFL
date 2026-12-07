@@ -74,7 +74,7 @@ data class ClientUpdateRequest(
     val local_accuracy: Float,
     val round: Int,
     val base_model_version: Int,
-    val session_id: String? = null,
+    val session_id: String,
 )
 
 data class SkipUpdateRequest(
@@ -82,7 +82,7 @@ data class SkipUpdateRequest(
     val round: Int,
     val base_model_version: Int,
     val reason: String,
-    val session_id: String? = null,
+    val session_id: String,
 )
 
 data class UpdateResponse(

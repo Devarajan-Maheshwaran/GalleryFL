@@ -1,0 +1,667 @@
+{
+  "schema_version": 1,
+  "purpose": "Paired seed sensitivity of the existing cached-feature protocol; not independent gallery validation",
+  "status": "completed",
+  "started_utc": "2026-12-04T06:10:10.197389+00:00",
+  "ended_utc": "2026-12-04T06:11:15.421388+00:00",
+  "command": [
+    "/home/user/GalleryFL/.venv/bin/python",
+    "-m",
+    "experiments.bofl_multiseed",
+    "--seeds",
+    "2027",
+    "2028",
+    "2029",
+    "2030",
+    "2031",
+    "2032",
+    "2033",
+    "2034",
+    "2035",
+    "2036",
+    "2037",
+    "2038",
+    "2039",
+    "2040",
+    "2041",
+    "2042",
+    "2043",
+    "2044",
+    "2045",
+    "2046",
+    "--bootstrap-resamples",
+    "50000",
+    "--bootstrap-seed",
+    "7112026",
+    "--timeout-seconds",
+    "120",
+    "--output-dir",
+    "results/bofl_multiseed_v1"
+  ],
+  "git_commit": "f547ec4156b02ceb4fcbbc2a547e1636bfbdc311",
+  "working_tree_status_before_run": "M android/app/src/main/java/com/fgt/galleryfl/data/network/FGTApiService.kt\n M android/app/src/main/java/com/fgt/galleryfl/data/network/FGTWebSocketClient.kt\n M android/app/src/main/java/com/fgt/galleryfl/data/network/GallerySyncEngine.kt\n M server/fl_coordinator.py\n M server/main.py\n M tests/test_api.py\n M tests/test_lifecycle_privacy.py\n M tests/test_model_contract.py\n?? experiments/bofl_multiseed.py\n?? tests/test_bofl_multiseed.py",
+  "tracked_diff_sha256": "63423449574129612322bcc04d8f0f87232dee99b697e7ede970df0d4054b70c",
+  "source_sha256": {
+    "experiments/bofl_benchmark.py": "47c7eaaef910999ac8082c00ecd85bd0f84c5e41446d4da53c171ca56e97c255",
+    "experiments/privacy_reference.py": "c71ad9d4e19abdabdf0818108dda17b073daa613cedf2b6e0426f4f5cc9f86c4",
+    "experiments/bofl_plots.py": "11585ebae52e627154c430ab39a647ddb6c568975128db67affcddce227f22f7",
+    "experiments/bofl_multiseed.py": "3269f857f2e61ab39982d25ae6192bf2ce5758f8a22a34359cdcc1e15a2bd344"
+  },
+  "cache_path": "server/models/validation_features.npz",
+  "cache_sha256": "f6395c6420dae2c22011d726c6b12641b545828b57590b402f34576f8f67fee1",
+  "seeds_planned": [
+    2027,
+    2028,
+    2029,
+    2030,
+    2031,
+    2032,
+    2033,
+    2034,
+    2035,
+    2036,
+    2037,
+    2038,
+    2039,
+    2040,
+    2041,
+    2042,
+    2043,
+    2044,
+    2045,
+    2046
+  ],
+  "configuration_except_seed": {
+    "split_seed": 711,
+    "clients": 8,
+    "dirichlet_alpha": 0.5,
+    "rounds": 24,
+    "buffer_size": 4,
+    "max_delay": 6,
+    "rank": 4,
+    "batch_size": 96,
+    "local_steps": 2,
+    "learning_rate": 0.1,
+    "clip": 1.0,
+    "epsilon_per_job": 3.0,
+    "delta_per_job": 1e-05,
+    "warmup_fraction": 0.2,
+    "warmup_epochs": 30,
+    "warmup_learning_rate": 0.01,
+    "weight_decay": 0.001,
+    "attack_fraction": 0.25,
+    "alie_z": 1.0,
+    "attack_scale": 8.0,
+    "staleness_alpha": 1.0,
+    "cosine_min": 0.0,
+    "server_norm_multiplier": 3.0,
+    "validation_tolerance": 1e-08,
+    "history_ema": 0.8,
+    "clip_quantile": 0.75,
+    "clip_ema": 0.2
+  },
+  "environment": {
+    "python": "3.11.2",
+    "platform": "Linux-6.1.158+-x86_64-with-glibc2.36",
+    "dependencies": {
+      "CairoSVG": "2.8.2",
+      "PyYAML": "6.0.2",
+      "ai-edge-litert": "1.4.0",
+      "annotated-types": "0.8.0",
+      "anyio": "4.16.0",
+      "backports.strenum": "1.2.8",
+      "cairocffi": "1.7.1",
+      "certifi": "2026.11.20",
+      "cffi": "2.1.1",
+      "click": "8.5.1",
+      "contourpy": "1.3.3",
+      "cssselect2": "0.10.1",
+      "cycler": "0.12.1",
+      "defusedxml": "0.7.1",
+      "fastapi": "0.115.6",
+      "flatbuffers": "25.12.19",
+      "fonttools": "4.69.1",
+      "h11": "0.16.0",
+      "httpcore": "1.0.9",
+      "httptools": "0.9.0",
+      "httpx": "0.28.1",
+      "idna": "3.20",
+      "iniconfig": "2.3.1",
+      "jdk4py": "21.0.8.2",
+      "kiwisolver": "1.5.1",
+      "matplotlib": "3.9.4",
+      "numpy": "1.26.4",
+      "packaging": "26.4",
+      "pillow": "11.0.0",
+      "pip": "23.0.1",
+      "pluggy": "1.7.0",
+      "protobuf": "7.36.2",
+      "pycparser": "3.12",
+      "pydantic": "2.10.4",
+      "pydantic_core": "2.27.2",
+      "pyparsing": "3.3.3",
+      "pytest": "8.3.4",
+      "pytest-asyncio": "0.25.0",
+      "python-dateutil": "4.0.0",
+      "python-dotenv": "1.2.4",
+      "setuptools": "66.1.1",
+      "starlette": "0.41.3",
+      "tflite-runtime": "2.14.0",
+      "tinycss2": "1.5.1",
+      "tqdm": "4.70.1",
+      "typing_extensions": "4.16.0",
+      "tzdata": "2026.6",
+      "uvicorn": "0.34.0",
+      "uvloop": "0.23.0",
+      "watchfiles": "1.3.0",
+      "webencodings": "0.6.1",
+      "websockets": "17.4"
+    },
+    "numpy_build": "Build Dependencies:\n  blas:\n    detection method: pkgconfig\n    found: true\n    include directory: /usr/local/include\n    lib directory: /usr/local/lib\n    name: openblas64\n    openblas configuration: USE_64BITINT=1 DYNAMIC_ARCH=1 DYNAMIC_OLDER= NO_CBLAS=\n      NO_LAPACK= NO_LAPACKE= NO_AFFINITY=1 USE_OPENMP= HASWELL MAX_THREADS=2\n    pc file directory: /usr/local/lib/pkgconfig\n    version: 0.3.23.dev\n  lapack:\n    detection method: internal\n    found: true\n    include directory: unknown\n    lib directory: unknown\n    name: dep140213194937296\n    openblas configuration: unknown\n    pc file directory: unknown\n    version: 1.26.4\nCompilers:\n  c:\n    args: -fno-strict-aliasing\n    commands: cc\n    linker: ld.bfd\n    linker args: -Wl,--strip-debug, -fno-strict-aliasing\n    name: gcc\n    version: 10.2.1\n  c++:\n    commands: c++\n    linker: ld.bfd\n    linker args: -Wl,--strip-debug\n    name: gcc\n    version: 10.2.1\n  cython:\n    commands: cython\n    linker: cython\n    name: cython\n    version: 3.0.8\nMachine Information:\n  build:\n    cpu: x86_64\n    endian: little\n    family: x86_64\n    system: linux\n  host:\n    cpu: x86_64\n    endian: little\n    family: x86_64\n    system: linux\nPython Information:\n  path: /opt/python/cp311-cp311/bin/python\n  version: '3.11'\nSIMD Extensions:\n  baseline:\n  - SSE\n  - SSE2\n  - SSE3\n  found:\n  - SSSE3\n  - SSE41\n  - POPCNT\n  - SSE42\n  - AVX\n  - F16C\n  - FMA3\n  - AVX2\n  - AVX512F\n  - AVX512CD\n  - AVX512_SKX\n  - AVX512_CLX\n  - AVX512_CNL\n  - AVX512_ICL\n  not found:\n  - AVX512_KNL\n  - AVX512_KNM\n\n",
+    "child_blas_threads": {
+      "OPENBLAS_NUM_THREADS": "1",
+      "OMP_NUM_THREADS": "1",
+      "MKL_NUM_THREADS": "1"
+    }
+  },
+  "statistics": {
+    "unit": "one complete seed, conditional on the fixed cache/split/warm-start",
+    "interval": "95% percentile bootstrap of seed means; matching seeds resampled jointly for paired differences",
+    "resamples": 50000,
+    "bootstrap_seed": 7112026,
+    "sample_std_ddof": 1,
+    "multiplicity_adjusted": false,
+    "p_values_or_significance_claims": false
+  },
+  "definitions": {
+    "admission_rates": "Finally rejected/submitted for each true update type; aggregate rollbacks included",
+    "buffered_updates": "Arrivals entering a BOFL buffer; zero for immediate baselines",
+    "completed_aggregations": "Logical server updates, including zero-admission/no-op flushes; not epochs",
+    "staleness": "Arm-specific server-update units, not comparable elapsed-time units; stale baselines averaged, not discarded",
+    "failures": "Complete schedule required; seed failure stops the matrix, retains logs, and excludes the whole paired seed explicitly",
+    "per_client": "Nested within a seed; per_client.csv is descriptive, not independent statistical replicates",
+    "runtime": "Per-seed subprocess wall time for all three arms plus loading/writing; no per-arm timing is available"
+  },
+  "limitations": [
+    "Only 20 seeds are planned; intervals are approximate, unadjusted and not population/generalization guarantees",
+    "Fixed split_seed=711 and deterministic warm-start do not measure dataset/split uncertainty",
+    "Incomplete image/group/preprocessing provenance; source-training overlap and near duplicates remain unknown",
+    "Cache has prior selection use; test curves are not fresh independent validation",
+    "Oracle-assisted ALIE uses recent honest noisy updates, unavailable to a less-informed attacker",
+    "Arms differ in several mechanisms, so paired differences are not a causal gate ablation",
+    "Public seeded noise/diagnostics are not a private release or secure aggregation"
+  ],
+  "runs": [
+    {
+      "seed": 2027,
+      "status": "completed",
+      "started_utc": "2026-12-04T06:10:10.239191+00:00",
+      "command": [
+        "/home/user/GalleryFL/.venv/bin/python",
+        "-m",
+        "experiments.bofl_benchmark",
+        "--seed",
+        "2027",
+        "--output-dir",
+        "/home/user/GalleryFL/results/bofl_multiseed_v1/seed_2027"
+      ],
+      "returncode": 0,
+      "fixed_data_and_W0_sha256": "24368eda8cdee9c2bd0e216a747e0286758c59ee072288d306e25620701784cd",
+      "artifacts": {
+        "bofl_trace.json": "6dc4d11cc3bc5bd522df16a3b6f9666b920c059512ae73d57cf91a61072ad936",
+        "bofl_ablation_metrics.csv": "e6c8466f4f50d39e194a40652ac674eb16c159310a5dc55ab274b478248e0f62"
+      },
+      "ended_utc": "2026-12-04T06:10:13.395968+00:00",
+      "elapsed_seconds": 3.1564253979995556
+    },
+    {
+      "seed": 2028,
+      "status": "completed",
+      "started_utc": "2026-12-04T06:10:13.396779+00:00",
+      "command": [
+        "/home/user/GalleryFL/.venv/bin/python",
+        "-m",
+        "experiments.bofl_benchmark",
+        "--seed",
+        "2028",
+        "--output-dir",
+        "/home/user/GalleryFL/results/bofl_multiseed_v1/seed_2028"
+      ],
+      "returncode": 0,
+      "fixed_data_and_W0_sha256": "24368eda8cdee9c2bd0e216a747e0286758c59ee072288d306e25620701784cd",
+      "artifacts": {
+        "bofl_trace.json": "5e1d096a2eda6d2613164f001e1c47e1ee15c3dd8616ee616de121658b0fac74",
+        "bofl_ablation_metrics.csv": "f27d209d6ba94261e7b1c227a129ac38b89101df4a4af23e96e79cb5d3d61309"
+      },
+      "ended_utc": "2026-12-04T06:10:16.511019+00:00",
+      "elapsed_seconds": 3.1137953200013726
+    },
+    {
+      "seed": 2029,
+      "status": "completed",
+      "started_utc": "2026-12-04T06:10:16.511889+00:00",
+      "command": [
+        "/home/user/GalleryFL/.venv/bin/python",
+        "-m",
+        "experiments.bofl_benchmark",
+        "--seed",
+        "2029",
+        "--output-dir",
+        "/home/user/GalleryFL/results/bofl_multiseed_v1/seed_2029"
+      ],
+      "returncode": 0,
+      "fixed_data_and_W0_sha256": "24368eda8cdee9c2bd0e216a747e0286758c59ee072288d306e25620701784cd",
+      "artifacts": {
+        "bofl_trace.json": "4e06b8506275f23af67fb85e11f39c47f83b525846155592638970c3735614be",
+        "bofl_ablation_metrics.csv": "15584c43ca96dc0fc4ffd3ec85cb0364f9934a4abc244a5f7ae8814ce00e7408"
+      },
+      "ended_utc": "2026-12-04T06:10:19.594027+00:00",
+      "elapsed_seconds": 3.0816939039996214
+    },
+    {
+      "seed": 2030,
+      "status": "completed",
+      "started_utc": "2026-12-04T06:10:19.594923+00:00",
+      "command": [
+        "/home/user/GalleryFL/.venv/bin/python",
+        "-m",
+        "experiments.bofl_benchmark",
+        "--seed",
+        "2030",
+        "--output-dir",
+        "/home/user/GalleryFL/results/bofl_multiseed_v1/seed_2030"
+      ],
+      "returncode": 0,
+      "fixed_data_and_W0_sha256": "24368eda8cdee9c2bd0e216a747e0286758c59ee072288d306e25620701784cd",
+      "artifacts": {
+        "bofl_trace.json": "f5be78c8f6bca6c2f14c87136f8ee9057922f115d0b588eb99b601bb27cd9485",
+        "bofl_ablation_metrics.csv": "e88696f3d619ffd05533b60fa2262bbe59207b9a157a0d252adf016f7addc00d"
+      },
+      "ended_utc": "2026-12-04T06:10:22.752208+00:00",
+      "elapsed_seconds": 3.1568418389997532
+    },
+    {
+      "seed": 2031,
+      "status": "completed",
+      "started_utc": "2026-12-04T06:10:22.752970+00:00",
+      "command": [
+        "/home/user/GalleryFL/.venv/bin/python",
+        "-m",
+        "experiments.bofl_benchmark",
+        "--seed",
+        "2031",
+        "--output-dir",
+        "/home/user/GalleryFL/results/bofl_multiseed_v1/seed_2031"
+      ],
+      "returncode": 0,
+      "fixed_data_and_W0_sha256": "24368eda8cdee9c2bd0e216a747e0286758c59ee072288d306e25620701784cd",
+      "artifacts": {
+        "bofl_trace.json": "af28695a5790fc6215ab27ddc659fb8bb806a976f207975ef05d8686ab53761f",
+        "bofl_ablation_metrics.csv": "808f285709c3cbab12862808c88b606791681db9b84b21d55d12fd7c7700fbed"
+      },
+      "ended_utc": "2026-12-04T06:10:25.814867+00:00",
+      "elapsed_seconds": 3.0614837409993925
+    },
+    {
+      "seed": 2032,
+      "status": "completed",
+      "started_utc": "2026-12-04T06:10:25.815720+00:00",
+      "command": [
+        "/home/user/GalleryFL/.venv/bin/python",
+        "-m",
+        "experiments.bofl_benchmark",
+        "--seed",
+        "2032",
+        "--output-dir",
+        "/home/user/GalleryFL/results/bofl_multiseed_v1/seed_2032"
+      ],
+      "returncode": 0,
+      "fixed_data_and_W0_sha256": "24368eda8cdee9c2bd0e216a747e0286758c59ee072288d306e25620701784cd",
+      "artifacts": {
+        "bofl_trace.json": "d9d6af340ab2396bf39532c279b3071abd22daa43839aea9590531e29ab47445",
+        "bofl_ablation_metrics.csv": "50ec7e7c24be170f53dc591883a16003003358db122cc672daa569bdc1a3cf69"
+      },
+      "ended_utc": "2026-12-04T06:10:28.831386+00:00",
+      "elapsed_seconds": 3.0151489330000913
+    },
+    {
+      "seed": 2033,
+      "status": "completed",
+      "started_utc": "2026-12-04T06:10:28.832276+00:00",
+      "command": [
+        "/home/user/GalleryFL/.venv/bin/python",
+        "-m",
+        "experiments.bofl_benchmark",
+        "--seed",
+        "2033",
+        "--output-dir",
+        "/home/user/GalleryFL/results/bofl_multiseed_v1/seed_2033"
+      ],
+      "returncode": 0,
+      "fixed_data_and_W0_sha256": "24368eda8cdee9c2bd0e216a747e0286758c59ee072288d306e25620701784cd",
+      "artifacts": {
+        "bofl_trace.json": "a25e9f5c8c45f12e00cdc1a7c839067f2022648049376523f86699024e3f927f",
+        "bofl_ablation_metrics.csv": "ddf6fe95337ebd61860ccfbf7e00b12a10ce6a3469cb9dfc875a4a1d796427f6"
+      },
+      "ended_utc": "2026-12-04T06:10:32.064159+00:00",
+      "elapsed_seconds": 3.231428731000051
+    },
+    {
+      "seed": 2034,
+      "status": "completed",
+      "started_utc": "2026-12-04T06:10:32.065173+00:00",
+      "command": [
+        "/home/user/GalleryFL/.venv/bin/python",
+        "-m",
+        "experiments.bofl_benchmark",
+        "--seed",
+        "2034",
+        "--output-dir",
+        "/home/user/GalleryFL/results/bofl_multiseed_v1/seed_2034"
+      ],
+      "returncode": 0,
+      "fixed_data_and_W0_sha256": "24368eda8cdee9c2bd0e216a747e0286758c59ee072288d306e25620701784cd",
+      "artifacts": {
+        "bofl_trace.json": "acaf73ae9bda318a29bc58797694c282f26ea085a086fbe32de5df65b59afdf7",
+        "bofl_ablation_metrics.csv": "5e9bbd646b00b5819f1d12e755d9953f1738b8d745b751c0d6e08ff0304382af"
+      },
+      "ended_utc": "2026-12-04T06:10:35.328322+00:00",
+      "elapsed_seconds": 3.262636298999496
+    },
+    {
+      "seed": 2035,
+      "status": "completed",
+      "started_utc": "2026-12-04T06:10:35.329198+00:00",
+      "command": [
+        "/home/user/GalleryFL/.venv/bin/python",
+        "-m",
+        "experiments.bofl_benchmark",
+        "--seed",
+        "2035",
+        "--output-dir",
+        "/home/user/GalleryFL/results/bofl_multiseed_v1/seed_2035"
+      ],
+      "returncode": 0,
+      "fixed_data_and_W0_sha256": "24368eda8cdee9c2bd0e216a747e0286758c59ee072288d306e25620701784cd",
+      "artifacts": {
+        "bofl_trace.json": "b9379dbe2364498f7ef85a07e071a5109fe342201a24fd58e452949ec87d17f3",
+        "bofl_ablation_metrics.csv": "49d62dff394407a44e6a6b579f9a1bd5d066c13befee911d0884328f3f7bb2ab"
+      },
+      "ended_utc": "2026-12-04T06:10:38.596662+00:00",
+      "elapsed_seconds": 3.266877353000382
+    },
+    {
+      "seed": 2036,
+      "status": "completed",
+      "started_utc": "2026-12-04T06:10:38.597681+00:00",
+      "command": [
+        "/home/user/GalleryFL/.venv/bin/python",
+        "-m",
+        "experiments.bofl_benchmark",
+        "--seed",
+        "2036",
+        "--output-dir",
+        "/home/user/GalleryFL/results/bofl_multiseed_v1/seed_2036"
+      ],
+      "returncode": 0,
+      "fixed_data_and_W0_sha256": "24368eda8cdee9c2bd0e216a747e0286758c59ee072288d306e25620701784cd",
+      "artifacts": {
+        "bofl_trace.json": "3de413811b0e290f5faab28c708017782bb0081f798aab7737467b1dc19cf55f",
+        "bofl_ablation_metrics.csv": "d2d7bb4a9d553c46e4e6290acfe33e23fc25c2c7e415fae7d77984571f90420f"
+      },
+      "ended_utc": "2026-12-04T06:10:41.767710+00:00",
+      "elapsed_seconds": 3.1694517329997325
+    },
+    {
+      "seed": 2037,
+      "status": "completed",
+      "started_utc": "2026-12-04T06:10:41.768635+00:00",
+      "command": [
+        "/home/user/GalleryFL/.venv/bin/python",
+        "-m",
+        "experiments.bofl_benchmark",
+        "--seed",
+        "2037",
+        "--output-dir",
+        "/home/user/GalleryFL/results/bofl_multiseed_v1/seed_2037"
+      ],
+      "returncode": 0,
+      "fixed_data_and_W0_sha256": "24368eda8cdee9c2bd0e216a747e0286758c59ee072288d306e25620701784cd",
+      "artifacts": {
+        "bofl_trace.json": "cbd0bd19ef656d4754f236af14f6c2e35c235765190303a0ee26e3b6fb92254d",
+        "bofl_ablation_metrics.csv": "062c8f3061c8a30a3eba1683d1a9e737b2a7c1d18be647d7529e733d22521ec2"
+      },
+      "ended_utc": "2026-12-04T06:10:44.975698+00:00",
+      "elapsed_seconds": 3.2064595419997204
+    },
+    {
+      "seed": 2038,
+      "status": "completed",
+      "started_utc": "2026-12-04T06:10:44.976734+00:00",
+      "command": [
+        "/home/user/GalleryFL/.venv/bin/python",
+        "-m",
+        "experiments.bofl_benchmark",
+        "--seed",
+        "2038",
+        "--output-dir",
+        "/home/user/GalleryFL/results/bofl_multiseed_v1/seed_2038"
+      ],
+      "returncode": 0,
+      "fixed_data_and_W0_sha256": "24368eda8cdee9c2bd0e216a747e0286758c59ee072288d306e25620701784cd",
+      "artifacts": {
+        "bofl_trace.json": "78c16d25324104188989a51c763892da46befa965716d29be2b611bf322d635d",
+        "bofl_ablation_metrics.csv": "1b5d73b1d3e2b50034566e244d6cf447f35b050970e01ace0ed10d4603fde58c"
+      },
+      "ended_utc": "2026-12-04T06:10:48.326380+00:00",
+      "elapsed_seconds": 3.3491071869993903
+    },
+    {
+      "seed": 2039,
+      "status": "completed",
+      "started_utc": "2026-12-04T06:10:48.327416+00:00",
+      "command": [
+        "/home/user/GalleryFL/.venv/bin/python",
+        "-m",
+        "experiments.bofl_benchmark",
+        "--seed",
+        "2039",
+        "--output-dir",
+        "/home/user/GalleryFL/results/bofl_multiseed_v1/seed_2039"
+      ],
+      "returncode": 0,
+      "fixed_data_and_W0_sha256": "24368eda8cdee9c2bd0e216a747e0286758c59ee072288d306e25620701784cd",
+      "artifacts": {
+        "bofl_trace.json": "f02e00066ef065285b827fbfe343b070a2f7ebdd5cf65dce54e1836fd57f6d9a",
+        "bofl_ablation_metrics.csv": "cf919a98ceb077b53a6999df09ce4edeb97fd573c1a9cdaf4215cdb210987750"
+      },
+      "ended_utc": "2026-12-04T06:10:51.694056+00:00",
+      "elapsed_seconds": 3.365890678998767
+    },
+    {
+      "seed": 2040,
+      "status": "completed",
+      "started_utc": "2026-12-04T06:10:51.695078+00:00",
+      "command": [
+        "/home/user/GalleryFL/.venv/bin/python",
+        "-m",
+        "experiments.bofl_benchmark",
+        "--seed",
+        "2040",
+        "--output-dir",
+        "/home/user/GalleryFL/results/bofl_multiseed_v1/seed_2040"
+      ],
+      "returncode": 0,
+      "fixed_data_and_W0_sha256": "24368eda8cdee9c2bd0e216a747e0286758c59ee072288d306e25620701784cd",
+      "artifacts": {
+        "bofl_trace.json": "eae6de42e0a437c137fc1bc2bc20a6a80eb0fcbe1a5a55c7617facc1c0e033ba",
+        "bofl_ablation_metrics.csv": "0b7ade9e9763bdb38bd9bdc006a665dc97e5f4cb3eb9178b0345be1a4661f23f"
+      },
+      "ended_utc": "2026-12-04T06:10:55.002761+00:00",
+      "elapsed_seconds": 3.3070327559998987
+    },
+    {
+      "seed": 2041,
+      "status": "completed",
+      "started_utc": "2026-12-04T06:10:55.004446+00:00",
+      "command": [
+        "/home/user/GalleryFL/.venv/bin/python",
+        "-m",
+        "experiments.bofl_benchmark",
+        "--seed",
+        "2041",
+        "--output-dir",
+        "/home/user/GalleryFL/results/bofl_multiseed_v1/seed_2041"
+      ],
+      "returncode": 0,
+      "fixed_data_and_W0_sha256": "24368eda8cdee9c2bd0e216a747e0286758c59ee072288d306e25620701784cd",
+      "artifacts": {
+        "bofl_trace.json": "7fc4dbd64b1339b2516b5e9e4be6c1e336ca38f189355053b0d6043ae3507d23",
+        "bofl_ablation_metrics.csv": "fc8ab785f866458decd50aabbed3b41f79f95f35af6a6083f152b01ba8ec5818"
+      },
+      "ended_utc": "2026-12-04T06:10:58.180147+00:00",
+      "elapsed_seconds": 3.174723094000001
+    },
+    {
+      "seed": 2042,
+      "status": "completed",
+      "started_utc": "2026-12-04T06:10:58.181166+00:00",
+      "command": [
+        "/home/user/GalleryFL/.venv/bin/python",
+        "-m",
+        "experiments.bofl_benchmark",
+        "--seed",
+        "2042",
+        "--output-dir",
+        "/home/user/GalleryFL/results/bofl_multiseed_v1/seed_2042"
+      ],
+      "returncode": 0,
+      "fixed_data_and_W0_sha256": "24368eda8cdee9c2bd0e216a747e0286758c59ee072288d306e25620701784cd",
+      "artifacts": {
+        "bofl_trace.json": "f1e8b73f3fdac425eb2646c54f86629f911b20645f866e77047c0240fe4df7cb",
+        "bofl_ablation_metrics.csv": "6c8b32d2b354d1915da39d2c591213770b91a49a3627db13f1fd19691381764b"
+      },
+      "ended_utc": "2026-12-04T06:11:01.330352+00:00",
+      "elapsed_seconds": 3.1484061270002712
+    },
+    {
+      "seed": 2043,
+      "status": "completed",
+      "started_utc": "2026-12-04T06:11:01.331316+00:00",
+      "command": [
+        "/home/user/GalleryFL/.venv/bin/python",
+        "-m",
+        "experiments.bofl_benchmark",
+        "--seed",
+        "2043",
+        "--output-dir",
+        "/home/user/GalleryFL/results/bofl_multiseed_v1/seed_2043"
+      ],
+      "returncode": 0,
+      "fixed_data_and_W0_sha256": "24368eda8cdee9c2bd0e216a747e0286758c59ee072288d306e25620701784cd",
+      "artifacts": {
+        "bofl_trace.json": "9085b0d81ad94ab29a58602b65e2767da593fdb07207206ff6850e3d6e9ea8b8",
+        "bofl_ablation_metrics.csv": "c1be172f8b8221d7a09dfa23a74b7954e9c98110045d093d052dfa4a88bf81c4"
+      },
+      "ended_utc": "2026-12-04T06:11:04.670796+00:00",
+      "elapsed_seconds": 3.338706710999759
+    },
+    {
+      "seed": 2044,
+      "status": "completed",
+      "started_utc": "2026-12-04T06:11:04.671868+00:00",
+      "command": [
+        "/home/user/GalleryFL/.venv/bin/python",
+        "-m",
+        "experiments.bofl_benchmark",
+        "--seed",
+        "2044",
+        "--output-dir",
+        "/home/user/GalleryFL/results/bofl_multiseed_v1/seed_2044"
+      ],
+      "returncode": 0,
+      "fixed_data_and_W0_sha256": "24368eda8cdee9c2bd0e216a747e0286758c59ee072288d306e25620701784cd",
+      "artifacts": {
+        "bofl_trace.json": "cba5aa7d0818dcb9558a496b682c3d15e6476ab2a5b2fea363fd60dd66382274",
+        "bofl_ablation_metrics.csv": "ad218c60bd80814d17744bf1571381483081ce5bd6d67de8d25c7256e8adf146"
+      },
+      "ended_utc": "2026-12-04T06:11:07.920925+00:00",
+      "elapsed_seconds": 3.2483821120003995
+    },
+    {
+      "seed": 2045,
+      "status": "completed",
+      "started_utc": "2026-12-04T06:11:07.922625+00:00",
+      "command": [
+        "/home/user/GalleryFL/.venv/bin/python",
+        "-m",
+        "experiments.bofl_benchmark",
+        "--seed",
+        "2045",
+        "--output-dir",
+        "/home/user/GalleryFL/results/bofl_multiseed_v1/seed_2045"
+      ],
+      "returncode": 0,
+      "fixed_data_and_W0_sha256": "24368eda8cdee9c2bd0e216a747e0286758c59ee072288d306e25620701784cd",
+      "artifacts": {
+        "bofl_trace.json": "146f26658971d562d0e3f606997ca0d1151878d5726f9594097b4188fc40dfd8",
+        "bofl_ablation_metrics.csv": "94e3461044019dc1998d217fa1700889c325cbaa27590e1428afeb02bfb4a5b3"
+      },
+      "ended_utc": "2026-12-04T06:11:11.175583+00:00",
+      "elapsed_seconds": 3.2518568779996713
+    },
+    {
+      "seed": 2046,
+      "status": "completed",
+      "started_utc": "2026-12-04T06:11:11.176656+00:00",
+      "command": [
+        "/home/user/GalleryFL/.venv/bin/python",
+        "-m",
+        "experiments.bofl_benchmark",
+        "--seed",
+        "2046",
+        "--output-dir",
+        "/home/user/GalleryFL/results/bofl_multiseed_v1/seed_2046"
+      ],
+      "returncode": 0,
+      "fixed_data_and_W0_sha256": "24368eda8cdee9c2bd0e216a747e0286758c59ee072288d306e25620701784cd",
+      "artifacts": {
+        "bofl_trace.json": "ac9e3170ca9e31246f08c25a28b65a5014477d099158ec3118e4668a36f2ea9c",
+        "bofl_ablation_metrics.csv": "454dcb382785fece6f83c2eee1cd2218d832c82c6d8659852ada9603cc5956f8"
+      },
+      "ended_utc": "2026-12-04T06:11:14.440689+00:00",
+      "elapsed_seconds": 3.263391786998909
+    }
+  ],
+  "elapsed_seconds": 65.1822403240003,
+  "seeds_completed": [
+    2027,
+    2028,
+    2029,
+    2030,
+    2031,
+    2032,
+    2033,
+    2034,
+    2035,
+    2036,
+    2037,
+    2038,
+    2039,
+    2040,
+    2041,
+    2042,
+    2043,
+    2044,
+    2045,
+    2046
+  ],
+  "seeds_failed": [],
+  "seeds_not_completed": [],
+  "resources": {
+    "peak_child_rss_kib": 157332,
+    "children_cpu_seconds": 63.378178999999996,
+    "parent_peak_rss_kib": 59864,
+    "note": "Process-level high-water marks for the whole matrix, not per-arm memory"
+  }
+}

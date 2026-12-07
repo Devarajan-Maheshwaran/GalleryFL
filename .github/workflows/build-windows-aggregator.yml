@@ -54,10 +54,14 @@ jobs:
           $projectReadme = Get-Content README.md -Raw
           $projectReadme = $projectReadme.Replace("](results/", "]($sourceUrl/results/")
           $projectReadme = $projectReadme.Replace("](tests/", "]($sourceUrl/tests/")
+          $projectReadme = $projectReadme.Replace("](android/", "]($sourceUrl/android/")
+          $projectReadme = $projectReadme.Replace("](server/", "]($sourceUrl/server/")
+          $projectReadme = $projectReadme.Replace("](experiments/", "]($sourceUrl/experiments/")
           $projectReadme | Set-Content "dist/GalleryFL-Aggregator/PROJECT_README.md"
-          New-Item -ItemType Directory -Force "dist/GalleryFL-Aggregator/docs" | Out-Null
-          Copy-Item "docs/SRS.md" "dist/GalleryFL-Aggregator/docs/SRS.md"
-          Copy-Item "docs/assets" "dist/GalleryFL-Aggregator/docs/assets" -Recurse
+          # Keep the SRS's ten reference links usable offline, preserving paths.
+          # This copies an explicit documentation subset, not research data/caches.
+          python -m scripts.package_windows_docs --destination "dist/GalleryFL-Aggregator"
+          if ($LASTEXITCODE -ne 0) { throw "Packaged SRS link validation failed" }
           Copy-Item THIRD_PARTY_PACKAGES.txt "dist/GalleryFL-Aggregator/THIRD_PARTY_PACKAGES.txt"
           Copy-Item LICENSE "dist/GalleryFL-Aggregator/LICENSE"
 

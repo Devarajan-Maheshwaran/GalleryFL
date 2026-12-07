@@ -1,0 +1,304 @@
+{
+  "producer": "experiments.verify_model.verify",
+  "backbone_sha256": "24d30971cb279c7aeaf5700dafc8c3aa558a172a4fcd8436149f033a24687e50",
+  "android_server_backbone_identical": true,
+  "cache_sha256": "f6395c6420dae2c22011d726c6b12641b545828b57590b402f34576f8f67fee1",
+  "input_preprocessing": "legacy_double_normalization_v1",
+  "heads": {
+    "head_weights.npz": {
+      "sha256": "4a066f5b9ac819a5140092957234cfce85f858bc6a288f33a9341d3f3d5ff3ad",
+      "argmax": {
+        "accuracy": 0.340670436187399,
+        "macro_precision": 0.30379544419963395,
+        "macro_recall": 0.3095935547441181,
+        "macro_f1": 0.30549737802891735,
+        "loss": 2.0447466373443604,
+        "per_class": {
+          "people": {
+            "precision": 0.3242320819112628,
+            "recall": 0.31737193763919824,
+            "f1": 0.32076533483398983,
+            "support": 898
+          },
+          "places": {
+            "precision": 0.3826787512588117,
+            "recall": 0.3515263644773358,
+            "f1": 0.3664416586306653,
+            "support": 1081
+          },
+          "activities": {
+            "precision": 0.33681073025335323,
+            "recall": 0.4208566108007449,
+            "f1": 0.3741721854304636,
+            "support": 537
+          },
+          "objects": {
+            "precision": 0.3949579831932773,
+            "recall": 0.3604985618408437,
+            "f1": 0.3769423558897243,
+            "support": 1043
+          },
+          "documents": {
+            "precision": 0.15953307392996108,
+            "recall": 0.1443661971830986,
+            "f1": 0.15157116451016636,
+            "support": 284
+          },
+          "nature": {
+            "precision": 0.3891509433962264,
+            "recall": 0.4,
+            "f1": 0.3945008965929468,
+            "support": 825
+          },
+          "events": {
+            "precision": 0.13920454545454544,
+            "recall": 0.17253521126760563,
+            "f1": 0.1540880503144654,
+            "support": 284
+          }
+        },
+        "confusion_matrix": [
+          [
+            285,
+            125,
+            135,
+            134,
+            34,
+            127,
+            58
+          ],
+          [
+            147,
+            380,
+            66,
+            190,
+            82,
+            119,
+            97
+          ],
+          [
+            99,
+            45,
+            226,
+            64,
+            13,
+            72,
+            18
+          ],
+          [
+            133,
+            176,
+            117,
+            376,
+            34,
+            145,
+            62
+          ],
+          [
+            35,
+            103,
+            17,
+            40,
+            41,
+            21,
+            27
+          ],
+          [
+            133,
+            102,
+            95,
+            100,
+            24,
+            330,
+            41
+          ],
+          [
+            47,
+            62,
+            15,
+            48,
+            29,
+            34,
+            49
+          ]
+        ],
+        "num_samples": 4952
+      },
+      "selective": {
+        "assigned": 548,
+        "unclassified": 4404,
+        "coverage": 0.11066235864297254,
+        "correct_assigned": 329,
+        "selective_accuracy": 0.6003649635036497,
+        "correct_assigned_over_all": 0.066437802907916,
+        "thresholds": {
+          "people": 0.9,
+          "places": 0.8,
+          "activities": 0.8,
+          "objects": 0.8,
+          "documents": 1.01,
+          "nature": 0.7,
+          "events": 1.01
+        },
+        "minimum_top2_margin": 0.1
+      }
+    },
+    "initial_head_weights.npz": {
+      "sha256": "08c3bc4c170e75ade6b48ab39867d2b5894c43a3558ac146e3a5b2881850973a",
+      "argmax": {
+        "accuracy": 0.06260096930533118,
+        "macro_precision": 0.030975143872279176,
+        "macro_recall": 0.14571001768184866,
+        "macro_f1": 0.024491295048871653,
+        "loss": 2.0507402420043945,
+        "per_class": {
+          "people": {
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0,
+            "support": 898
+          },
+          "places": {
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0,
+            "support": 1081
+          },
+          "activities": {
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0,
+            "support": 537
+          },
+          "objects": {
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0,
+            "support": 1043
+          },
+          "documents": {
+            "precision": 0.05866274179983179,
+            "recall": 0.9823943661971831,
+            "f1": 0.1107142857142857,
+            "support": 284
+          },
+          "nature": {
+            "precision": 0.15816326530612246,
+            "recall": 0.037575757575757575,
+            "f1": 0.060724779627815875,
+            "support": 825
+          },
+          "events": {
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0,
+            "support": 284
+          }
+        },
+        "confusion_matrix": [
+          [
+            0,
+            0,
+            0,
+            0,
+            859,
+            39,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            1035,
+            46,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            520,
+            17,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            995,
+            48,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            279,
+            5,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            794,
+            31,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            274,
+            10,
+            0
+          ]
+        ],
+        "num_samples": 4952
+      },
+      "selective": {
+        "assigned": 0,
+        "unclassified": 4952,
+        "coverage": 0.0,
+        "correct_assigned": 0,
+        "selective_accuracy": null,
+        "correct_assigned_over_all": 0.0,
+        "thresholds": {
+          "people": 0.9,
+          "places": 0.8,
+          "activities": 0.8,
+          "objects": 0.8,
+          "documents": 1.01,
+          "nature": 0.7,
+          "events": 1.01
+        },
+        "minimum_top2_margin": 0.1
+      }
+    }
+  },
+  "environment": {
+    "python": "3.11.2",
+    "numpy": "1.26.4"
+  },
+  "limitations": [
+    "Legacy cache has no raw-image manifest/export provenance",
+    "Historical preprocessing is assumed for compatibility; raw images are needed to verify/regenerate it",
+    "Cache is reused for model selection, not an untouched test set",
+    "Proxy labels and source-training overlap cannot be independently established from this repository",
+    "Not measured phone accuracy, performance or a new accuracy gain",
+    "Fixed class thresholds/margin are heuristics, not calibrated guarantees"
+  ],
+  "command": [
+    "/home/user/GalleryFL/.venv/bin/python",
+    "-m",
+    "experiments.verify_model",
+    "--output",
+    "results/architecture_audit_v1/artifact_evaluation.json"
+  ]
+}

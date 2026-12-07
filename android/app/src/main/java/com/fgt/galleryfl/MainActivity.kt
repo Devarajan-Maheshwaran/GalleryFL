@@ -140,6 +140,8 @@ fun MainScreen(
     var isOrganizing by remember { mutableStateOf(false) }
     var scanJob by remember { mutableStateOf<Job?>(null) }
     var syncJob by remember { mutableStateOf<Job?>(null) }
+    var trainingJob by remember { mutableStateOf<Job?>(null) }
+    var trainingRequest by remember { mutableStateOf<Pair<String, Int>?>(null) }
     val syncJobs = remember { mutableSetOf<Job>() }
     fun launchSync(block: suspend () -> Unit): Job {
         val job = scope.launch { block() }
@@ -254,7 +256,7 @@ fun MainScreen(
         catch (e: Exception) { indexSnapshot = null; statusText = "Category restore failed: ${e.localizedMessage}" }
     }
     fun connect(url: String, accessToken: String) {
-        if (syncJob?.isActive == true) return
+        if (syncJob?.isActive == true || trainingJob?.isActive == true) return
         statusText = "Connecting to coordinator…"
         syncJob = launchSync {
             try {
@@ -277,43 +279,60 @@ fun MainScreen(
             isConnected = connected
             if (!connected) {
                 syncJobs.toList().forEach { it.cancel() }
+                trainingRequest = null
                 isTraining = false
             }
             statusText = if (connected) "Connected to coordinator" else reason?.let { "Connection lost: $it" } ?: "Disconnected; local gallery remains available"
         } }
         wsClient.onUpdateRequested = { round, config -> scope.launch {
+            val requestedUrl = serverUrl
+            val requestedToken = token
+            val requestedClientId = registeredId
+            val request = config.sessionId to round
+            trainingRequest = request
             isTraining = true
             statusText = "Preparing round $round on this device…"
-            syncJob = launchSync {
+            trainingJob = launchSync {
                 try {
-                    val result = syncEngine.trainRound(serverUrl, token, registeredId, round, config)
-                    model = result.model
-                    statusText = result.message
+                    val result = syncEngine.trainRound(requestedUrl, requestedToken, requestedClientId, round, config)
+                    if (requestedUrl == serverUrl && result.model.version >= (model?.version ?: 0)) {
+                        model = result.model
+                        statusText = result.message
+                    }
                 } catch (cancelled: CancellationException) { throw cancelled }
-                catch (e: Exception) { statusText = "Round $round failed: ${e.localizedMessage}" }
-                finally { isTraining = false }
+                catch (e: Exception) { if (requestedUrl == serverUrl) statusText = "Round $round failed: ${e.localizedMessage}" }
+                finally { if (trainingRequest == request) isTraining = false }
             }
         } }
-        wsClient.onRoundCompleted = { round -> scope.launch {
-            // A local update is not yet the committed global model.
+        wsClient.onModelRefreshRequested = { scope.launch {
+            val requestedUrl = serverUrl
+            // This read-only job is not the training job. Session completion
+            // must not cancel reconciliation for observers or late joiners.
             launchSync {
-                try { model = syncEngine.pull(serverUrl); statusText = "Round $round complete; global head downloaded" }
-                catch (cancelled: CancellationException) { throw cancelled }
-                catch (e: Exception) { statusText = "Round complete; model refresh failed: ${e.localizedMessage}" }
+                try {
+                    val latest = syncEngine.pull(requestedUrl)
+                    if (requestedUrl == serverUrl && latest.version >= (model?.version ?: 0)) {
+                        model = latest
+                        statusText = "Global head v${latest.version} saved for offline use"
+                    }
+                } catch (cancelled: CancellationException) { throw cancelled }
+                catch (e: Exception) {
+                    if (requestedUrl == serverUrl) statusText = "Model refresh failed after retries: ${e.localizedMessage}; reconnect to retry"
+                }
             }
         } }
-        wsClient.onTrainingComplete = { scope.launch {
-            syncJobs.toList().forEach { it.cancel() }
-            isTraining = false
-            launchSync {
-                try { model = syncEngine.pull(serverUrl); statusText = "Latest global head saved for offline use" }
-                catch (cancelled: CancellationException) { throw cancelled }
-                catch (e: Exception) { statusText = "Session ended; model refresh pending: ${e.localizedMessage}" }
+        wsClient.onTrainingComplete = { sessionId -> scope.launch {
+            // Recheck after dispatch to the UI: a replacement request may have
+            // started since this completion was received on the socket thread.
+            if (trainingRequest?.first == sessionId) {
+                trainingJob?.cancel() // Never a connection or read-only refresh job.
+                trainingRequest = null
+                isTraining = false
             }
         } }
         onDispose {
             wsClient.onUpdateRequested = null
-            wsClient.onRoundCompleted = null
+            wsClient.onModelRefreshRequested = null
             wsClient.onTrainingComplete = null
             wsClient.onConnectionChanged = null
             wsClient.disconnect()

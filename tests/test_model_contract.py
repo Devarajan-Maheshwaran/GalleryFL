@@ -146,6 +146,56 @@ def test_mismatched_validation_artifacts_fail_closed(manager, model_dir, tmp_pat
     assert manager.current_version == 2
 
 
+def test_packaged_readme_rewrites_all_source_only_links_source_guard():
+    # Source guard only; no Windows/PowerShell/package execution is claimed.
+    import re
+    workflow = (ROOT / ".github/workflows/build-windows-aggregator.yml").read_text()
+    readme = (ROOT / "README.md").read_text()
+    source_roots = {target.split("/")[0] for target in re.findall(r'\]\(([^)]+)\)', readme)
+                    if target.startswith(("android/", "server/", "experiments/", "tests/", "results/"))}
+    assert source_roots == {"android", "server", "experiments", "tests", "results"}
+    for folder in source_roots:
+        assert f'$projectReadme.Replace("]({folder}/", "]($sourceUrl/{folder}/")' in workflow
+    assert 'blob/$env:GITHUB_SHA' in workflow
+
+
+def test_android_identity_checks_are_fail_closed_source_guard():
+    # Source guard, not an Android compiler, HTTP-client or device execution.
+    network = ROOT / "android/app/src/main/java/com/fgt/galleryfl/data/network"
+    sync = (network / "GallerySyncEngine.kt").read_text()
+    websocket = (network / "FGTWebSocketClient.kt").read_text()
+    requests = (network / "FGTApiService.kt").read_text()
+    reconciler = (network / "ModelReconciler.kt").read_text()
+    activity = (ROOT / "android/app/src/main/java/com/fgt/galleryfl/MainActivity.kt").read_text()
+    # Wiring guards supplement execution of the production reconciliation/router
+    # in SyncChecks.kt; they are not Android networking/device tests.
+    assert "ModelReconciler.checkedDownloadVersion(" in sync
+    for header in ("X-Model-Format", "X-Model-Version", "X-Model-Backbone-SHA256", "X-Model-Input-Profile"):
+        assert f'response.headers()["{header}"]' in sync
+    assert 'require(format == "full")' in reconciler
+    assert 'require(backbone != null && backbone == expectedBackbone)' in reconciler
+    assert 'require(profile != null && profile == expectedProfile)' in reconciler
+    assert 'takeIf { it > 0 } ?: error("Missing or invalid model version")' in reconciler
+    assert 'takeUnless { it == "legacy" }' not in sync
+    assert 'sessionId: String = "legacy"' not in websocket
+    assert 'data.optString("session_id", "").takeIf { it.isNotBlank() } ?: return' in websocket
+    assert 'events.updateRequested(sessionId)\n                        onUpdateRequested?.invoke' in websocket
+    assert 'events.connected()' in websocket
+    assert '"round_completed" -> events.completed' in websocket
+    assert '"training_complete" -> events.completed' in websocket
+    assert 'sessionId == activeSessionId' in reconciler
+    assert 'if (trainingRequest?.first == sessionId)' in activity
+    assert 'trainingJob?.cancel() // Never a connection or read-only refresh job.' in activity
+    assert 'wsClient.onModelRefreshRequested' in activity
+    assert 'requestedUrl == serverUrl && result.model.version >= (model?.version ?: 0)' in activity
+    assert 'requestedUrl == serverUrl && latest.version >= (model?.version ?: 0)' in activity
+    assert 'require(config.sessionId.isNotBlank())' in sync
+    assert 'requireCurrentServer(url)' in sync
+    assert 'if (switchingServer) null else ModelStateStore.load(appContext)' in sync
+    assert requests.count('val session_id: String,') == 2
+    assert 'session_id: String?' not in requests
+
+
 def test_windows_launcher_reads_atomic_version_without_executing_windows(manager, model_dir):
     from windows_entry import _read_version
     update=[w.copy() for w in manager.global_weights]; update[3][0]+=.01

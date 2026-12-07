@@ -36,7 +36,7 @@ def verify():
         probs = probabilities(features, weights)
         heads[name] = {"sha256": sha256(directory / name), "argmax": multiclass_report(labels, probs),
                        "selective": selective_report(labels, probs, [gates[label] for label in LABELS])}
-    return {"command": "OPENBLAS_NUM_THREADS=1 python -m experiments.verify_model --output results/artifact_evaluation.json",
+    return {"producer": "experiments.verify_model.verify",
             "backbone_sha256": BACKBONE_SHA256, "android_server_backbone_identical": True,
             "cache_sha256": sha256(directory / "validation_features.npz"),
             "input_preprocessing": LEGACY, "heads": heads,
@@ -49,6 +49,7 @@ if __name__ == "__main__":
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     report = verify()
+    report["command"] = [sys.executable, "-m", "experiments.verify_model", *sys.argv[1:]]
     atomic_write_json(args.output, report)
     print(json.dumps({key: {"accuracy": value["argmax"]["accuracy"], "macro_f1": value["argmax"]["macro_f1"],
                              "selective": value["selective"]} for key, value in report["heads"].items()}, indent=2))

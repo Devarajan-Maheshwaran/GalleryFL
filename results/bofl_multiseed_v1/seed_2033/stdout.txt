@@ -1,0 +1,6 @@
+arm,seed,test_accuracy,test_macro_f1,cross_term_error_frobenius,effective_dp_noise_ratio,attack_rejection_rate_tpr,honest_false_rejection_rate_fpr,final_val_loss
+FedLoRA-Naive,2033,0.286002,0.245193,0.214142,3.30171,0,0,2.7126
+FFA-LoRA Baseline,2033,0.281974,0.241303,3.83226e-17,2.43686,0,0,2.73765
+BOFL-Buffered-Gated,2033,0.284995,0.243968,1.01293e-17,2.32471,0.8,0.577465,2.73443
+Trace: /home/user/GalleryFL/results/bofl_multiseed_v1/seed_2033/bofl_trace.json
+Scope: controlled cached-feature experiment, not phone accuracy or a private deployment.

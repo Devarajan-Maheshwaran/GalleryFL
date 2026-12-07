@@ -12,7 +12,18 @@ import kotlin.math.abs
 /** JVM execution of production math/codec, NOT an Android UI/device test. */
 fun main(args: Array<String>) {
     val weights = WeightSerializer.deserialize(File(args[0]).readText())
-    check(WeightSerializer.deserialize(WeightSerializer.serialize(weights)).zip(weights).all { (a, b) -> a.contentEquals(b) })
+    val encoded = WeightSerializer.serialize(weights)
+    check(WeightSerializer.deserialize(encoded).zip(weights).all { (a, b) -> a.contentEquals(b) })
+    fun rejectMalformed(value: String) {
+        check(runCatching { WeightSerializer.deserialize(value) }.isFailure)
+    }
+    rejectMalformed("not!base64")
+    rejectMalformed(encoded.dropLast(4))
+    val compressed = java.util.Base64.getDecoder().decode(encoded)
+    rejectMalformed(java.util.Base64.getEncoder().encodeToString(compressed + byteArrayOf(1)))
+    check(runCatching { WeightSerializer.serialize(weights.dropLast(1)) }.isFailure)
+    val nonfinite = weights.map { it.copyOf() }.also { it[3][0] = Float.NaN }
+    check(runCatching { WeightSerializer.serialize(nonfinite) }.isFailure)
     val input = ByteBuffer.wrap(File(args[1]).readBytes()).order(ByteOrder.LITTLE_ENDIAN)
     val count = input.int
     val features = mutableListOf<FloatArray>()
@@ -54,6 +65,7 @@ fun main(args: Array<String>) {
       "sigma_epsilon3_delta1e5_clip1_n100_steps3": $sigma,
       "secure_random_releases_differ": true,
       "codec_round_trip": true,
+      "codec_rejects_malformed_payloads": true,
       "policy_boundary_checks": true
     }"""
     File(args[2]).writeText(json)

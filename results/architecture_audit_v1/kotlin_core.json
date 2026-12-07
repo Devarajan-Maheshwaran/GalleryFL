@@ -1,0 +1,71 @@
+{
+  "command": [
+    "/home/user/GalleryFL/.venv/bin/python",
+    "-m",
+    "scripts.check_kotlin_core",
+    "--kotlinc",
+    ".cache/kotlin/node_modules/kotlin-compiler/bin/kotlinc",
+    "--output",
+    "results/architecture_audit_v1/kotlin_core.json"
+  ],
+  "purpose": "Production Kotlin/JVM math and codec on real backbone features; not phone performance or classification accuracy",
+  "passed": true,
+  "probability_tolerance": 0.0001,
+  "selective_policy_agrees": true,
+  "kotlin_syntax": "Kotlin syntax: 55 files parsed; Android/Compose type checking not performed",
+  "kotlin_compiler": "info: kotlinc-jvm 2.2.20 (JRE 21.0.8+9-LTS)",
+  "num_feature_rows": 22,
+  "cached_labeled_rows": 14,
+  "fresh_public_image_rows": 8,
+  "head_sha256": "4a066f5b9ac819a5140092957234cfce85f858bc6a288f33a9341d3f3d5ff3ad",
+  "python_kotlin_max_probability_difference": 1.0235207366982024e-05,
+  "python_kotlin_argmax_agreements": 22,
+  "checks": {
+    "labels": [
+      "people",
+      "places",
+      "activities",
+      "objects",
+      "documents",
+      "nature",
+      "events"
+    ],
+    "selected_classes": [
+      null,
+      null,
+      1,
+      null,
+      2,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      5,
+      null,
+      null,
+      null,
+      null,
+      null,
+      5,
+      null,
+      null,
+      null,
+      null
+    ],
+    "trained_examples": 14,
+    "frozen_layers_unchanged": true,
+    "sigma_epsilon3_delta1e5_clip1_n100_steps3": 0.058809422,
+    "secure_random_releases_differ": true,
+    "codec_round_trip": true,
+    "codec_rejects_malformed_payloads": true,
+    "policy_boundary_checks": true,
+    "python_decoded_kotlin_update_integrity": true
+  },
+  "limitations": [
+    "No Android SDK/Compose build or device execution",
+    "Legacy head is ill-conditioned; inference numerical parity must be measured",
+    "This test does not establish a DP guarantee or an accuracy gain"
+  ]
+}

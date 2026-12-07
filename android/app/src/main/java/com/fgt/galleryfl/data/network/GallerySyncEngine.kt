@@ -36,13 +36,19 @@ class GallerySyncEngine(context: Context, private val http: OkHttpClient, privat
     private val appContext = context.applicationContext
     private val mutex = Mutex()
     private var lastCompletedRequest: String? = null
+    private val reconciler = ModelReconciler<ModelSnapshot> { it.version }
 
     suspend fun connect(url: String, token: String, clientId: String): SyncConnection = mutex.withLock {
         withContext(Dispatchers.IO) {
             val api = RetrofitClient.getApiService(url, http)
             val registration = api.register(token, RegisterRequest(Build.MODEL, "User-${clientId.take(4)}", clientId))
-            val model = download(api)
-            appContext.getSharedPreferences("fgt_prefs", Context.MODE_PRIVATE).edit()
+            val prefs = appContext.getSharedPreferences("fgt_prefs", Context.MODE_PRIVATE)
+            val previousUrl = prefs.getString("last_server_url", null)?.removeSuffix("/")
+            // Version numbers belong to one coordinator, not all servers. An
+            // explicit connection to another URL starts a different lineage.
+            val switchingServer = previousUrl != null && previousUrl != url.removeSuffix("/")
+            val model = reconcile(api, forceDownload = true, switchingServer = switchingServer)
+            prefs.edit()
                 .putString("last_server_url", url).putString("last_access_token", token)
                 .putString("last_registered_client_id", registration.client_id).apply()
             // No automatic tag-usage uploads. Images/features stay local;
@@ -52,30 +58,62 @@ class GallerySyncEngine(context: Context, private val http: OkHttpClient, privat
     }
 
     suspend fun pull(url: String): ModelSnapshot = mutex.withLock {
-        withContext(Dispatchers.IO) { download(RetrofitClient.getApiService(url, http)) }
+        withContext(Dispatchers.IO) {
+            requireCurrentServer(url)
+            reconcile(RetrofitClient.getApiService(url, http))
+        }
     }
 
+    private fun requireCurrentServer(url: String) {
+        val current = appContext.getSharedPreferences("fgt_prefs", Context.MODE_PRIVATE).getString("last_server_url", null)
+        check(current?.removeSuffix("/") == url.removeSuffix("/")) { "Coordinator connection changed" }
+    }
+
+    private suspend fun reconcile(
+        api: FGTApiService, forceDownload: Boolean = false, switchingServer: Boolean = false,
+    ): ModelSnapshot = reconciler.reconcile(
+        load = { if (switchingServer) null else ModelStateStore.load(appContext) },
+        latestVersion = {
+            val status = api.getModelStatus()
+            check(status.loaded && status.head_present) { "Coordinator model is unavailable" }
+            status.model_version
+        },
+        download = { download(api) },
+        persist = {
+            currentCoroutineContext().ensureActive()
+            ModelStateStore.save(appContext, it)
+        },
+        retryDelay = { kotlinx.coroutines.delay(1_000) },
+        forceDownload = forceDownload,
+    )
+
     private suspend fun download(api: FGTApiService): ModelSnapshot {
-        // A full checkpoint avoids applying a delta to a different persisted
-        // base after process death. The existing delta endpoint stays supported.
+        // Always request a full checkpoint; never apply a delta to an unknown base.
         val response = api.getCurrentModel(0)
-        check(response.isSuccessful) { "Model download failed (${response.code()})" }
-        val backbone = response.headers()["X-Model-Backbone-SHA256"] ?: FeatureExtractor.BACKBONE_SHA256
-        require(backbone == FeatureExtractor.BACKBONE_SHA256) { "Server head belongs to a different backbone" }
-        val profile = response.headers()["X-Model-Input-Profile"] ?: FeatureExtractor.INPUT_PROFILE
-        require(profile == FeatureExtractor.INPUT_PROFILE) { "Model preprocessing mismatch; install a matching app/head pair" }
-        val version = response.headers()["X-Model-Version"]?.toIntOrNull() ?: error("Missing model version")
-        val weights = WeightSerializer.deserialize(response.body()?.string() ?: error("Empty model response"))
-        return ModelSnapshot(weights, version).also { ModelStateStore.save(appContext, it) }
+        if (!response.isSuccessful) {
+            response.errorBody()?.close()
+            error("Model download failed (${response.code()})")
+        }
+        return (response.body() ?: error("Empty model response")).use { body ->
+            val version = ModelReconciler.checkedDownloadVersion(
+                response.headers()["X-Model-Format"], response.headers()["X-Model-Version"],
+                response.headers()["X-Model-Backbone-SHA256"], response.headers()["X-Model-Input-Profile"],
+                FeatureExtractor.BACKBONE_SHA256, FeatureExtractor.INPUT_PROFILE,
+            )
+            val weights = WeightSerializer.deserialize(body.string())
+            ModelSnapshot(weights, version)
+        }
     }
 
     suspend fun trainRound(url: String, token: String, clientId: String, round: Int, config: FLRoundConfig): SyncRoundResult = mutex.withLock {
         withContext(Dispatchers.IO) {
+            require(config.sessionId.isNotBlank()) { "Training requires a session identity" }
+            requireCurrentServer(url)
             val api = RetrofitClient.getApiService(url, http)
-            val model = download(api)
+            val model = reconcile(api)
             val requestKey = "$url:$clientId:${config.sessionId}:$round:${model.version}"
             if (requestKey == lastCompletedRequest) return@withContext SyncRoundResult("Round $round already handled", model)
-            if (config.modelVersion != null && config.modelVersion != model.version) {
+            if (config.modelVersion != model.version) {
                 return@withContext SyncRoundResult("Ignored an expired round request", model)
             }
             val repository = GalleryRepository(appContext)
@@ -122,7 +160,7 @@ class GallerySyncEngine(context: Context, private val http: OkHttpClient, privat
             }
             if (features.size < config.minLocalSamples) {
                 api.skipUpdate(token, SkipUpdateRequest(clientId, round, model.version, "only_${features.size}_usable_examples",
-                    config.sessionId.takeUnless { it == "legacy" }))
+                    config.sessionId))
                 lastCompletedRequest = requestKey
                 return@withContext SyncRoundResult("Round $round skipped: ${features.size} usable photos; add category corrections", model)
             }
@@ -134,7 +172,7 @@ class GallerySyncEngine(context: Context, private val http: OkHttpClient, privat
             api.submitUpdate(token, ClientUpdateRequest(
                 clientId, WeightSerializer.serialize(result.updatedWeights), result.numSamples,
                 humanCount, pseudoCount, result.localLoss, result.localAccuracy, round, model.version,
-                config.sessionId.takeUnless { it == "legacy" },
+                config.sessionId,
             ))
             lastCompletedRequest = requestKey
             SyncRoundResult("Round $round update sent ($humanCount corrected, $pseudoCount suggested)", model)
