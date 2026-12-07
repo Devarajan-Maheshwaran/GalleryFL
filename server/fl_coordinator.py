@@ -86,6 +86,7 @@ class FLCoordinator:
         self.stop()
         await ws_manager.broadcast({"type": "training_complete", "data": {
             "reason": reason, "final_round": self.current_round,
+            "session_id": self.session_id,
             "model_version": self.model_manager.current_version,
             "duration_seconds": time.time() - self.session_start_time,
         }})
@@ -147,9 +148,11 @@ class FLCoordinator:
             return "round_closed"
         if client_id not in self.round_participants:
             return "not_a_participant"
-        # Additive for upgraded clients. Legacy clients still identify a round
-        # by round/version only; they cannot obtain cross-session replay safety.
-        if metadata.get("session_id") is not None and metadata["session_id"] != self.session_id:
+        # Round/version can repeat after an aborted or rejected session. Never
+        # treat a missing session ID as a legacy-client validation bypass.
+        if not metadata.get("session_id"):
+            return "missing_session"
+        if metadata["session_id"] != self.session_id:
             return "stale_session"
         if metadata.get("round") != self.current_round:
             return "stale_round"
@@ -270,7 +273,7 @@ class FLCoordinator:
             if task and task is not asyncio.current_task() and not task.done():
                 task.cancel()
             await ws_manager.broadcast({"type": "round_completed", "data": metrics.model_dump()})
-            if not self.is_training:
+            if not self.is_training or self.session_id != key[0]:
                 return
             if self.current_round >= self.config.max_rounds:
                 await self._complete("max_rounds_reached")

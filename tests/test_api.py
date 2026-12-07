@@ -31,7 +31,7 @@ def payload(module, cid, weights):
     return {"client_id": cid, "weights": encoded, "num_samples": 8, "human_labeled_samples": 8,
             "pseudo_labeled_samples": 0, "local_loss": 1.0, "local_accuracy": 0.5,
             "round": module.coordinator.current_round, "base_model_version": manager.current_version,
-            "session_id": module.coordinator.session_id or None}
+            "session_id": module.coordinator.session_id or "inactive-test-session"}
 
 
 def test_public_status_does_not_disclose_access_code_or_nicknames(api_client):
@@ -85,13 +85,18 @@ def test_model_contract_stays_additive_and_profile_mismatch_refused(api_client):
 
 def test_rejected_payload_is_budgeted_and_bounded(api_client):
     client, module = api_client
-    register(client, "phone-a")
-    body = payload(module, "phone-a", module.model_manager.global_weights)
-    body["weights"] = base64.b64encode(zlib.compress(bytes(1056812 * 4))).decode()
-    assert client.post("/api/training/submit-update", headers=TOKEN, json=body).status_code == 400
-    ledger = module.metrics_store.client_cumulative["phone-a"]
-    assert ledger.releases_observed == 1 and ledger.cumulative_epsilon == module.config.dp_epsilon
-    assert module.metrics_store.rejections["decode_error"] == 1
+    for cid in ("phone-a", "phone-b"):
+        register(client, cid)
+    with client.websocket_connect("/ws/feed?client_id=phone-a", headers=TOKEN) as a, \
+            client.websocket_connect("/ws/feed?client_id=phone-b", headers=TOKEN) as b:
+        client.post("/api/training/start", headers=TOKEN).raise_for_status()
+        receive_type(a, "update_requested"); receive_type(b, "update_requested")
+        body = payload(module, "phone-a", module.model_manager.global_weights)
+        body["weights"] = base64.b64encode(zlib.compress(bytes(1056812 * 4))).decode()
+        assert client.post("/api/training/submit-update", headers=TOKEN, json=body).status_code == 400
+        ledger = module.metrics_store.client_cumulative["phone-a"]
+        assert ledger.releases_observed == 1 and ledger.cumulative_epsilon == module.config.dp_epsilon
+        assert module.metrics_store.rejections["decode_error"] == 1
 
 
 def test_frozen_layers_stale_round_and_fail_closed_validation_over_real_api(api_client):
@@ -157,7 +162,7 @@ def test_actual_evaluation_commit_event_delta_and_restart(api_client):
     with client.websocket_connect("/ws/feed?client_id=a",headers=TOKEN) as a, \
             client.websocket_connect("/ws/feed?client_id=b",headers=TOKEN) as b:
         assert client.post("/api/training/start",headers=TOKEN).status_code == 200
-        receive_type(a,"update_requested"); receive_type(b,"update_requested")
+        request = receive_type(a,"update_requested"); receive_type(b,"update_requested")
         for cid in ("a","b"):
             assert client.post("/api/training/submit-update",headers=TOKEN,json=payload(module,cid,candidate)).status_code == 200
         result=receive_type(a,"round_completed")
@@ -165,7 +170,8 @@ def test_actual_evaluation_commit_event_delta_and_restart(api_client):
         assert result["validation_available"] is True
         assert result["global_accuracy"] != result["global_macro_f1"]
         assert result["model_version"] == version+1
-        receive_type(a,"training_complete")
+        assert result["session_id"] == request["session_id"]
+        assert receive_type(a,"training_complete").get("session_id") == request["session_id"]
         response=client.get("/api/model/current",params={"client_version":version})
         assert response.headers["x-model-format"] == "delta"
         delta=module.model_manager.deserialize_weights(response.text)
@@ -177,7 +183,66 @@ def test_actual_evaluation_commit_event_delta_and_restart(api_client):
             np.testing.assert_array_equal(actual,expected)
 
 
-def test_cross_session_update_and_skip_rejected_without_breaking_legacy_skip(api_client):
+@pytest.mark.parametrize("join_phase", ["final_round", "after_completion"])
+def test_observer_reads_final_model_without_becoming_a_participant(api_client, join_phase):
+    # Deterministic protocol fixture, not a new BOFL or accuracy experiment.
+    from contextlib import ExitStack
+
+    client, module = api_client
+    for cid in ("a", "b"):
+        register(client, cid)
+    initial = module.model_manager.current_version
+    candidate = [w.copy() for w in module.model_manager.global_weights]
+    candidate[3][0] += 1e-5
+    with ExitStack() as sockets:
+        a = sockets.enter_context(client.websocket_connect("/ws/feed?client_id=a", headers=TOKEN))
+        b = sockets.enter_context(client.websocket_connect("/ws/feed?client_id=b", headers=TOKEN))
+        client.post("/api/training/start", headers=TOKEN).raise_for_status()
+        request = receive_type(a, "update_requested")
+        receive_type(b, "update_requested")
+        late = None
+        if join_phase == "final_round":
+            register(client, "observer")
+            late = sockets.enter_context(client.websocket_connect("/ws/feed?client_id=observer", headers=TOKEN))
+            assert "observer" not in module.coordinator.round_participants
+            assert client.get("/api/model/status").json()["model_version"] == initial
+            # Read-only refresh must not confer training/skip admission.
+            body = payload(module, "observer", candidate)
+            rejected = client.post("/api/training/submit-update", headers=TOKEN, json=body)
+            assert rejected.status_code == 409 and rejected.json()["detail"] == "not_a_participant"
+            skip = {key: body[key] for key in ("client_id", "round", "base_model_version", "session_id")}
+            assert client.post("/api/training/skip-update", headers=TOKEN, json=skip).status_code == 409
+        for cid in ("a", "b"):
+            client.post("/api/training/submit-update", headers=TOKEN, json=payload(module, cid, candidate)).raise_for_status()
+        completion = receive_type(a, "training_complete")
+        assert completion["session_id"] == request["session_id"]
+        assert completion["model_version"] == initial + 1
+        if late is not None:
+            received = []
+            for _ in range(30):
+                event = late.receive_json()
+                received.append(event)
+                if event["type"] == "training_complete":
+                    break
+            assert received[-1]["type"] == "training_complete"
+            assert not any(event["type"] == "update_requested" for event in received)
+        else:
+            # No observer socket existed when the original completion was sent.
+            register(client, "observer")
+            sockets.enter_context(client.websocket_connect("/ws/feed?client_id=observer", headers=TOKEN))
+        status = client.get("/api/model/status").json()
+        assert status["loaded"] and status["head_present"] and status["model_version"] == initial + 1
+        response = client.get("/api/model/current", params={"client_version": 0})
+        assert response.status_code == 200 and response.headers["x-model-format"] == "full"
+        assert int(response.headers["x-model-version"]) == initial + 1
+        assert response.headers["x-model-backbone-sha256"] == module.model_manager.backbone_sha256
+        assert response.headers["x-model-input-profile"] == module.model_manager.input_preprocessing
+        for actual, expected in zip(module.model_manager.deserialize_weights(response.text), candidate):
+            np.testing.assert_allclose(actual, expected, atol=1e-7)
+        assert not module.coordinator.is_training and "observer" not in module.coordinator.client_updates
+
+
+def test_cross_session_update_and_skip_require_current_session(api_client):
     client, module = api_client
     for cid in ("a", "b"): register(client, cid)
     with client.websocket_connect("/ws/feed?client_id=a", headers=TOKEN) as a, \
@@ -186,7 +251,8 @@ def test_cross_session_update_and_skip_rejected_without_breaking_legacy_skip(api
         first = receive_type(a, "update_requested")
         receive_type(b, "update_requested")
         assert client.post("/api/training/stop", headers=TOKEN).status_code == 200
-        receive_type(a, "training_complete"); receive_type(b, "training_complete")
+        for socket in (a, b):
+            assert receive_type(socket, "training_complete").get("session_id") == first["session_id"]
         assert client.post("/api/training/start", headers=TOKEN).status_code == 200
         second = receive_type(a, "update_requested")
         receive_type(b, "update_requested")
@@ -199,9 +265,75 @@ def test_cross_session_update_and_skip_rejected_without_breaking_legacy_skip(api
         skip = {key: old[key] for key in ("client_id", "round", "base_model_version", "session_id")}
         assert client.post("/api/training/skip-update", headers=TOKEN, json=skip).status_code == 409
         assert not module.coordinator.client_updates and not module.coordinator.skipped_clients
+        # The stale response must not consume this new session's anti-flood slot.
+        current = payload(module, "a", weights)
+        assert client.post("/api/training/submit-update", headers=TOKEN, json=current).status_code == 200
+        assert module.metrics_store.client_cumulative["a"].releases_observed == 2
+        # Missing identity must not be a compatibility bypass for legacy clients.
+        skip.pop("session_id"); skip["client_id"] = "b"
+        assert client.post("/api/training/skip-update", headers=TOKEN, json=skip).status_code == 422
         skip["session_id"] = second["session_id"]
         assert client.post("/api/training/skip-update", headers=TOKEN, json=skip).status_code == 200
-        # A legacy client can still skip using the original round/version API.
-        skip.pop("session_id"); skip["client_id"] = "b"
-        assert client.post("/api/training/skip-update", headers=TOKEN, json=skip).status_code == 200
         assert receive_type(a, "training_complete")["reason"] == "insufficient_usable_updates"
+
+
+@pytest.mark.parametrize("endpoint", ["submit-update", "skip-update"])
+@pytest.mark.parametrize("identity", ["omitted", None, ""])
+def test_missing_session_cannot_replay_into_same_round_and_version(api_client, endpoint, identity):
+    client, module = api_client
+    for cid in ("a", "b"):
+        register(client, cid)
+    with client.websocket_connect("/ws/feed?client_id=a", headers=TOKEN) as a, \
+            client.websocket_connect("/ws/feed?client_id=b", headers=TOKEN) as b:
+        client.post("/api/training/start", headers=TOKEN).raise_for_status()
+        old = receive_type(a, "update_requested")
+        receive_type(b, "update_requested")
+        client.post("/api/training/stop", headers=TOKEN).raise_for_status()
+        receive_type(a, "training_complete"); receive_type(b, "training_complete")
+        client.post("/api/training/start", headers=TOKEN).raise_for_status()
+        new = receive_type(a, "update_requested")
+        receive_type(b, "update_requested")
+        assert (old["round"], old["model_version"]) == (new["round"], new["model_version"])
+        assert old["session_id"] != new["session_id"]
+        weights = [w.copy() for w in module.model_manager.global_weights]
+        weights[3][0] += .01
+        body = payload(module, "a", weights)
+        if endpoint == "skip-update":
+            body = {k: body[k] for k in ("client_id", "round", "base_model_version", "session_id")}
+        if identity == "omitted":
+            body.pop("session_id")
+        else:
+            body["session_id"] = identity
+        response = client.post(f"/api/training/{endpoint}", headers=TOKEN, json=body)
+        assert response.status_code == 422
+        assert not module.coordinator.client_updates and not module.coordinator.skipped_clients
+        assert module.coordinator.session_id == new["session_id"]
+        assert module.coordinator.is_training
+
+
+@pytest.mark.parametrize("endpoint", ["submit-update", "skip-update"])
+def test_round_version_and_duplicate_checks_remain_enforced(api_client, endpoint):
+    client, module = api_client
+    for cid in ("a", "b"):
+        register(client, cid)
+    with client.websocket_connect("/ws/feed?client_id=a", headers=TOKEN) as a, \
+            client.websocket_connect("/ws/feed?client_id=b", headers=TOKEN) as b:
+        client.post("/api/training/start", headers=TOKEN).raise_for_status()
+        receive_type(a, "update_requested"); receive_type(b, "update_requested")
+        weights = [w.copy() for w in module.model_manager.global_weights]
+        weights[3][0] += .01
+        body = payload(module, "a", weights)
+        if endpoint == "skip-update":
+            body = {k: body[k] for k in ("client_id", "round", "base_model_version", "session_id")}
+        for field, reason in (("round", "stale_round"), ("base_model_version", "stale_version")):
+            bad = body | {field: body[field] - 1}
+            response = client.post(f"/api/training/{endpoint}", headers=TOKEN, json=bad)
+            assert response.status_code == 409
+            assert module.coordinator.last_rejection_reason == reason
+            module.rate_limiter.last_update.clear()  # Isolate admission from the anti-flood window.
+        response = client.post(f"/api/training/{endpoint}", headers=TOKEN, json=body)
+        assert response.status_code == 200
+        module.rate_limiter.last_update.clear()
+        response = client.post(f"/api/training/{endpoint}", headers=TOKEN, json=body)
+        assert response.status_code == 409
+        assert module.coordinator.last_rejection_reason == "duplicate_response"

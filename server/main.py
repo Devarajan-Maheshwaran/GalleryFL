@@ -189,7 +189,7 @@ class ClientUpdateRequest(BaseModel):
     local_accuracy: float = Field(ge=0, le=1)
     round: int
     base_model_version: int
-    session_id: Optional[str] = Field(default=None, min_length=1, max_length=64)
+    session_id: str = Field(min_length=1, max_length=64)
 
 
 class ClientSkipRequest(BaseModel):
@@ -197,7 +197,7 @@ class ClientSkipRequest(BaseModel):
     round: int
     base_model_version: int
     reason: str = "insufficient_usable_examples"
-    session_id: Optional[str] = Field(default=None, min_length=1, max_length=64)
+    session_id: str = Field(min_length=1, max_length=64)
 
 def authenticated(request: Request) -> bool:
     token = request.headers.get("x-fgt-token") or request.cookies.get("galleryfl_session", "")
@@ -288,6 +288,14 @@ async def submit_update(req: ClientUpdateRequest):
     nickname = coordinator.registered_clients[req.client_id].get("nickname", req.client_id[:8])
     # An update is observed even if it will be rejected or the round rolled back.
     metrics_store.observe_release(req.client_id, nickname, config.dp_epsilon, config.dp_delta)
+    metadata = req.model_dump(exclude={"client_id", "weights"})
+    # Reject expired identities before they consume a current-session flood
+    # slot or trigger tensor decompression. The observed release stays counted.
+    reason = coordinator._admissible(req.client_id, metadata)
+    if reason:
+        coordinator._reject(reason)
+        audit_log.log("update_rejected", {"client_id": req.client_id, "reason": reason})
+        raise HTTPException(status_code=409, detail=reason)
     if not rate_limiter.check(req.client_id, req.round, coordinator.session_id):
         metrics_store.record_rejection("rate_limit")
         raise HTTPException(status_code=429, detail="Repeated submission for the same round")
@@ -297,13 +305,12 @@ async def submit_update(req: ClientUpdateRequest):
         metrics_store.record_rejection("decode_error")
         audit_log.log("update_rejected", {"client_id": req.client_id, "reason": "decode_error"})
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    metadata = req.model_dump(exclude={"client_id", "weights"})
     if not coordinator.submit_client_update(req.client_id, weights, metadata):
         reason = coordinator.last_rejection_reason
         if reason in {"layer_count", "shape", "non_finite", "frozen_layer_modified", "excessive_norm"}:
             trust_scorer.update_score(req.client_id, False, reason)
         audit_log.log("update_rejected", {"client_id": req.client_id, "reason": reason})
-        conflict = reason in {"stale_round", "stale_version", "duplicate_response", "round_closed", "not_a_participant", "stale_session"}
+        conflict = reason in {"stale_round", "stale_version", "duplicate_response", "round_closed", "not_a_participant", "stale_session", "missing_session"}
         raise HTTPException(status_code=409 if conflict else 400, detail=reason)
     trust_scorer.update_score(req.client_id, True)
     audit_log.log("update_accepted", {"client_id": req.client_id, "round": req.round,
@@ -537,7 +544,8 @@ async def stop_training():
     if not coordinator.is_training:
         return {"status": "not_training"}
     coordinator.stop()
-    await ws_manager.broadcast({"type": "training_complete", "data": {"reason": "stopped_by_user", "final_round": coordinator.current_round}})
+    await ws_manager.broadcast({"type": "training_complete", "data": {"reason": "stopped_by_user", "final_round": coordinator.current_round,
+                                                                       "session_id": coordinator.session_id}})
     return {"status": "stopped"}
 
 @app.get("/api/export/model")

@@ -23,8 +23,8 @@ data class FLRoundConfig(
     val pseudoLabelThreshold: Float,
     val pseudoLabelWeight: Float,
     val minLocalSamples: Int,
-    val modelVersion: Int? = null,
-    val sessionId: String = "legacy",
+    val modelVersion: Int,
+    val sessionId: String,
 )
 
 class FGTWebSocketClient(private val client: OkHttpClient) {
@@ -39,13 +39,18 @@ class FGTWebSocketClient(private val client: OkHttpClient) {
     private data class Connection(val serverUrl: String, val clientId: String, val token: String)
 
     var onUpdateRequested: ((Int, FLRoundConfig) -> Unit)? = null
-    var onRoundCompleted: ((Int) -> Unit)? = null
-    var onTrainingComplete: (() -> Unit)? = null
+    var onModelRefreshRequested: (() -> Unit)? = null
+    var onTrainingComplete: ((String) -> Unit)? = null
     var onConnectionChanged: ((Boolean, String?) -> Unit)? = null
+    private val events = SyncEventRouter(
+        refresh = { onModelRefreshRequested?.invoke() },
+        trainingComplete = { sessionId -> onTrainingComplete?.invoke(sessionId) },
+    )
 
     fun connect(serverUrl: String, clientId: String, token: String) {
         manualDisconnect = false
         retryAttempt = 0
+        events.reset()
         connection = Connection(serverUrl, clientId, token)
         reconnectJob?.cancel()
         webSocket?.close(1000, "Reconnecting")
@@ -68,6 +73,7 @@ class FGTWebSocketClient(private val client: OkHttpClient) {
                 if (webSocket !== this@FGTWebSocketClient.webSocket) { webSocket.close(1000, null); return }
                 retryAttempt = 0
                 onConnectionChanged?.invoke(true, null)
+                events.connected() // Reconcile even when the completion event was missed.
                 heartbeatJob?.cancel()
                 heartbeatJob = scope.launch {
                     while (isActive && !manualDisconnect) {
@@ -84,6 +90,8 @@ class FGTWebSocketClient(private val client: OkHttpClient) {
                 when (json.optString("type")) {
                     "update_requested" -> {
                         val round = data?.optInt("round", 0)?.takeIf { it > 0 } ?: return
+                        val sessionId = data.optString("session_id", "").takeIf { it.isNotBlank() } ?: return
+                        val modelVersion = data.optInt("model_version", -1).takeIf { it > 0 } ?: return
                         val config = data.optJSONObject("config")
                         val roundConfig = FLRoundConfig(
                             learningRate = config?.optDouble("lr", 0.05)?.toFloat() ?: 0.05f,
@@ -95,18 +103,14 @@ class FGTWebSocketClient(private val client: OkHttpClient) {
                             pseudoLabelThreshold = config?.optDouble("pseudo_label_threshold", 0.8)?.toFloat() ?: 0.8f,
                             pseudoLabelWeight = config?.optDouble("pseudo_label_weight", 0.25)?.toFloat() ?: 0.25f,
                             minLocalSamples = config?.optInt("min_local_samples", 8) ?: 8,
-                            modelVersion = data.optInt("model_version", -1).takeIf { it >= 0 },
-                            sessionId = data.optString("session_id", "legacy"),
+                            modelVersion = modelVersion,
+                            sessionId = sessionId,
                         )
+                        events.updateRequested(sessionId)
                         onUpdateRequested?.invoke(round, roundConfig)
                     }
-                    "round_completed" -> {
-                        val round = data?.optInt("round", 0)?.takeIf { it > 0 } ?: return
-                        onRoundCompleted?.invoke(round)
-                    }
-                    "training_complete" -> {
-                        onTrainingComplete?.invoke()
-                    }
+                    "round_completed" -> events.completed(data?.optString("session_id"), terminal = false)
+                    "training_complete" -> events.completed(data?.optString("session_id"), terminal = true)
                 }
             }
 
@@ -144,6 +148,7 @@ class FGTWebSocketClient(private val client: OkHttpClient) {
         heartbeatJob?.cancel()
         webSocket?.close(1000, null)
         webSocket = null
+        events.reset()
         onConnectionChanged?.invoke(false, null)
     }
 }

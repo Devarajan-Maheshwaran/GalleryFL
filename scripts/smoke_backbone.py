@@ -10,6 +10,7 @@ import importlib.metadata
 import json
 from pathlib import Path
 import subprocess
+import sys
 
 import numpy as np
 from experiments.head_pipeline import BACKBONE_SHA256, Backbone, LEGACY, RAW_RGB, RESIZE_PROFILE, ROOT, sha256, safe_output
@@ -48,7 +49,7 @@ def run(image_dir: Path, feature_path: Path, download: bool):
     with np.load(ROOT / "server/models/head_weights.npz", allow_pickle=False) as head:
         probs = probabilities(profiles[LEGACY], [head[k] for k in ("w1", "b1", "w2", "b2")])
     return {
-        "command": "OPENBLAS_NUM_THREADS=1 python -m scripts.smoke_backbone --download --output results/backbone_smoke.json --features .cache/backbone_smoke.npz",
+        "producer": "scripts.smoke_backbone.run",
         "purpose": fixtures["purpose"], "num_images": len(fixtures["images"]),
         "backbone_sha256": BACKBONE_SHA256, "runtime": "ai-edge-litert",
         "runtime_version": importlib.metadata.version("ai-edge-litert"),
@@ -74,6 +75,7 @@ if __name__ == "__main__":
     for path in (args.features, args.output):
         safe_output(path)
     report = run(args.image_dir, args.features, args.download)
+    report["command"] = [sys.executable, "-m", "scripts.smoke_backbone", *sys.argv[1:]]
     atomic_write_json(args.output, report)
     print(json.dumps({"images": report["num_images"], "repeat_max_error": report["repeated_inference_max_abs_error"],
                       "profile_mean_feature_std_across_images": report["profile_mean_feature_std_across_images"]}, indent=2))

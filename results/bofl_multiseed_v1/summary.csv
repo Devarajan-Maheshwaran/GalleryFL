@@ -1,0 +1,133 @@
+arm,metric,n_seeds,mean,std,ci95_low,ci95_high,min,max
+FedLoRA-Naive,test_accuracy,20,0.2822255790533736,0.004899587714942953,0.280110775427996,0.2842900302114804,0.27089627391742194,0.29003021148036257
+FFA-LoRA Baseline,test_accuracy,20,0.28182275931520645,0.0037292327521820236,0.28021148036253773,0.2834340382678751,0.27492447129909364,0.2880161127895267
+BOFL-Buffered-Gated,test_accuracy,20,0.2826787512588117,0.0017925537901820104,0.28192346424974823,0.283484390735146,0.2799597180261833,0.28600201409869086
+FedLoRA-Naive,test_macro_f1,20,0.24351729543102651,0.00522801545220572,0.24133347058748886,0.2457874932145055,0.2322614095672353,0.2539148306336797
+FFA-LoRA Baseline,test_macro_f1,20,0.24199643488166417,0.0038644933649059953,0.2403398175112999,0.24363075429784586,0.23518153809942852,0.24861504582674618
+BOFL-Buffered-Gated,test_macro_f1,20,0.24112501306316,0.001859715676454278,0.24030519358001504,0.24189688234830117,0.23710653431455125,0.24396772486223386
+FedLoRA-Naive,cross_term_error_frobenius,20,0.23609213032895332,0.0568947556511112,0.2157320613998025,0.2634006005184216,0.19222105573078452,0.4382766600414462
+FFA-LoRA Baseline,cross_term_error_frobenius,20,4.094964662525567e-17,5.8441179125238776e-18,3.852639210679924e-17,4.3528895841175274e-17,3.220808187613212e-17,5.562163944221457e-17
+BOFL-Buffered-Gated,cross_term_error_frobenius,20,1.072776864830651e-17,3.30105643194404e-18,9.359917577774136e-18,1.2163317844115447e-17,5.456838600640601e-18,1.743003772210657e-17
+FedLoRA-Naive,effective_dp_noise_ratio,20,3.6276829948362703,0.7506333694563678,3.3324585288733686,3.971687150057587,2.6033314332640423,5.561317720052658
+FFA-LoRA Baseline,effective_dp_noise_ratio,20,2.615645727703604,0.6286210519323732,2.3841788208707255,2.9124933390606,1.8841111469053233,4.438078637587787
+BOFL-Buffered-Gated,effective_dp_noise_ratio,20,2.4840730430208273,0.5678538533788343,2.2733096378744992,2.750253359797995,1.7655600424454134,4.202417255446747
+FedLoRA-Naive,attack_rejection_rate_tpr,20,0.0,0.0,0.0,0.0,0.0,0.0
+FFA-LoRA Baseline,attack_rejection_rate_tpr,20,0.0,0.0,0.0,0.0,0.0,0.0
+BOFL-Buffered-Gated,attack_rejection_rate_tpr,20,0.6261455935368978,0.12069919505051699,0.5774443042464783,0.6800435846761934,0.44,0.9130434782608695
+FedLoRA-Naive,honest_false_rejection_rate_fpr,20,0.0,0.0,0.0,0.0,0.0,0.0
+FFA-LoRA Baseline,honest_false_rejection_rate_fpr,20,0.0,0.0,0.0,0.0,0.0,0.0
+BOFL-Buffered-Gated,honest_false_rejection_rate_fpr,20,0.5448205844346593,0.08452259426452988,0.5073326404387698,0.5790131282154857,0.3561643835616438,0.6575342465753424
+FedLoRA-Naive,final_val_loss,20,2.7538500221915485,0.04712773431071021,2.735893698009553,2.7757074005179225,2.702804283193318,2.9101265757870345
+FFA-LoRA Baseline,final_val_loss,20,2.7379515698560057,0.005084234719674047,2.735794826501523,2.7401210975709676,2.729550867507968,2.746457640037531
+BOFL-Buffered-Gated,final_val_loss,20,2.732467057413855,0.0016441160216402826,2.7317433939661675,2.7331476018311447,2.728309325352281,2.7351207839686067
+FedLoRA-Naive,updates_scheduled,20,96.0,0.0,96.0,96.0,96.0,96.0
+FFA-LoRA Baseline,updates_scheduled,20,96.0,0.0,96.0,96.0,96.0,96.0
+BOFL-Buffered-Gated,updates_scheduled,20,96.0,0.0,96.0,96.0,96.0,96.0
+FedLoRA-Naive,updates_arrived,20,96.0,0.0,96.0,96.0,96.0,96.0
+FFA-LoRA Baseline,updates_arrived,20,96.0,0.0,96.0,96.0,96.0,96.0
+BOFL-Buffered-Gated,updates_arrived,20,96.0,0.0,96.0,96.0,96.0,96.0
+FedLoRA-Naive,malicious_updates_submitted,20,23.65,1.3484884325167863,23.05,24.2,21.0,26.0
+FFA-LoRA Baseline,malicious_updates_submitted,20,23.65,1.3484884325167863,23.05,24.2,21.0,26.0
+BOFL-Buffered-Gated,malicious_updates_submitted,20,23.65,1.3484884325167863,23.05,24.2,21.0,26.0
+FedLoRA-Naive,malicious_updates_rejected,20,0.0,0.0,0.0,0.0,0.0,0.0
+FFA-LoRA Baseline,malicious_updates_rejected,20,0.0,0.0,0.0,0.0,0.0,0.0
+BOFL-Buffered-Gated,malicious_updates_rejected,20,14.85,3.199917762101165,13.55,16.25,10.0,21.0
+FedLoRA-Naive,malicious_updates_accepted,20,23.65,1.3484884325167863,23.05,24.2,21.0,26.0
+FFA-LoRA Baseline,malicious_updates_accepted,20,23.65,1.3484884325167863,23.05,24.2,21.0,26.0
+BOFL-Buffered-Gated,malicious_updates_accepted,20,8.8,2.7834094957538373,7.55,9.95,2.0,14.0
+FedLoRA-Naive,honest_updates_submitted,20,72.35,1.348488432516786,71.8,72.95,70.0,75.0
+FFA-LoRA Baseline,honest_updates_submitted,20,72.35,1.348488432516786,71.8,72.95,70.0,75.0
+BOFL-Buffered-Gated,honest_updates_submitted,20,72.35,1.348488432516786,71.8,72.95,70.0,75.0
+FedLoRA-Naive,honest_updates_rejected,20,0.0,0.0,0.0,0.0,0.0,0.0
+FFA-LoRA Baseline,honest_updates_rejected,20,0.0,0.0,0.0,0.0,0.0,0.0
+BOFL-Buffered-Gated,honest_updates_rejected,20,39.4,6.099180272790762,36.7,41.9,26.0,48.0
+FedLoRA-Naive,honest_updates_accepted,20,72.35,1.348488432516786,71.8,72.95,70.0,75.0
+FFA-LoRA Baseline,honest_updates_accepted,20,72.35,1.348488432516786,71.8,72.95,70.0,75.0
+BOFL-Buffered-Gated,honest_updates_accepted,20,32.95,6.303507795372017,30.4,35.75,25.0,47.0
+FedLoRA-Naive,honest_acceptance_rate,20,1.0,0.0,1.0,1.0,1.0,1.0
+FFA-LoRA Baseline,honest_acceptance_rate,20,1.0,0.0,1.0,1.0,1.0,1.0
+BOFL-Buffered-Gated,honest_acceptance_rate,20,0.4551794155653407,0.08452259426452988,0.42098687178451427,0.4926673595612302,0.34246575342465757,0.6438356164383562
+FedLoRA-Naive,total_acceptance_rate,20,1.0,0.0,1.0,1.0,1.0,1.0
+FFA-LoRA Baseline,total_acceptance_rate,20,1.0,0.0,1.0,1.0,1.0,1.0
+BOFL-Buffered-Gated,total_acceptance_rate,20,0.43489583333333337,0.08256740943985218,0.4005208333333333,0.4703125,0.29166666666666663,0.59375
+FedLoRA-Naive,total_updates_rejected,20,0.0,0.0,0.0,0.0,0.0,0.0
+FFA-LoRA Baseline,total_updates_rejected,20,0.0,0.0,0.0,0.0,0.0,0.0
+BOFL-Buffered-Gated,total_updates_rejected,20,54.25,7.926471306225808,50.85,57.55,39.0,68.0
+FedLoRA-Naive,completed_aggregations,20,96.0,0.0,96.0,96.0,96.0,96.0
+FFA-LoRA Baseline,completed_aggregations,20,96.0,0.0,96.0,96.0,96.0,96.0
+BOFL-Buffered-Gated,completed_aggregations,20,24.0,0.0,24.0,24.0,24.0,24.0
+FedLoRA-Naive,aggregations_with_admitted_updates,20,96.0,0.0,96.0,96.0,96.0,96.0
+FFA-LoRA Baseline,aggregations_with_admitted_updates,20,96.0,0.0,96.0,96.0,96.0,96.0
+BOFL-Buffered-Gated,aggregations_with_admitted_updates,20,21.3,1.9761738683361687,20.45,22.1,17.0,24.0
+FedLoRA-Naive,zero_admission_aggregations,20,0.0,0.0,0.0,0.0,0.0,0.0
+FFA-LoRA Baseline,zero_admission_aggregations,20,0.0,0.0,0.0,0.0,0.0,0.0
+BOFL-Buffered-Gated,zero_admission_aggregations,20,2.7,1.9761738683361685,1.9,3.55,0.0,7.0
+FedLoRA-Naive,aggregate_validation_rejected_buffers,20,0.0,0.0,0.0,0.0,0.0,0.0
+FFA-LoRA Baseline,aggregate_validation_rejected_buffers,20,0.0,0.0,0.0,0.0,0.0,0.0
+BOFL-Buffered-Gated,aggregate_validation_rejected_buffers,20,0.0,0.0,0.0,0.0,0.0,0.0
+FedLoRA-Naive,buffered_updates,20,0.0,0.0,0.0,0.0,0.0,0.0
+FFA-LoRA Baseline,buffered_updates,20,0.0,0.0,0.0,0.0,0.0,0.0
+BOFL-Buffered-Gated,buffered_updates,20,96.0,0.0,96.0,96.0,96.0,96.0
+FedLoRA-Naive,completed_buffers,20,0.0,0.0,0.0,0.0,0.0,0.0
+FFA-LoRA Baseline,completed_buffers,20,0.0,0.0,0.0,0.0,0.0,0.0
+BOFL-Buffered-Gated,completed_buffers,20,24.0,0.0,24.0,24.0,24.0,24.0
+FedLoRA-Naive,stale_updates,20,92.15,0.9333020044867295,91.75,92.55,91.0,94.0
+FFA-LoRA Baseline,stale_updates,20,92.15,0.9333020044867295,91.75,92.55,91.0,94.0
+BOFL-Buffered-Gated,stale_updates,20,75.45,4.346504948019488,73.6,77.3,68.0,84.0
+FedLoRA-Naive,stale_updates_rejected,20,0.0,0.0,0.0,0.0,0.0,0.0
+FFA-LoRA Baseline,stale_updates_rejected,20,0.0,0.0,0.0,0.0,0.0,0.0
+BOFL-Buffered-Gated,stale_updates_rejected,20,43.4,7.436750846834573,40.2,46.5,29.0,57.0
+FedLoRA-Naive,stale_updates_attenuated,20,0.0,0.0,0.0,0.0,0.0,0.0
+FFA-LoRA Baseline,stale_updates_attenuated,20,0.0,0.0,0.0,0.0,0.0,0.0
+BOFL-Buffered-Gated,stale_updates_attenuated,20,75.45,4.346504948019488,73.6,77.3,68.0,84.0
+FedLoRA-Naive,mean_staleness_server_updates,20,4.5770833333333325,0.143996895779569,4.5140625,4.636979166666667,4.21875,4.84375
+FFA-LoRA Baseline,mean_staleness_server_updates,20,4.5770833333333325,0.143996895779569,4.5140625,4.636979166666667,4.21875,4.84375
+BOFL-Buffered-Gated,mean_staleness_server_updates,20,1.1296874999999997,0.07117074886089825,1.0984374999999997,1.1588541666666665,0.96875,1.2395833333333333
+FedLoRA-Naive,max_staleness_server_updates,20,10.35,0.8127277008872491,10.0,10.7,9.0,12.0
+FFA-LoRA Baseline,max_staleness_server_updates,20,10.35,0.8127277008872491,10.0,10.7,9.0,12.0
+BOFL-Buffered-Gated,max_staleness_server_updates,20,2.9,0.3077935056255462,2.75,3.0,2.0,3.0
+FedLoRA-Naive,mean_buffer_wait_ticks,20,0.0,0.0,0.0,0.0,0.0,0.0
+FFA-LoRA Baseline,mean_buffer_wait_ticks,20,0.0,0.0,0.0,0.0,0.0,0.0
+BOFL-Buffered-Gated,mean_buffer_wait_ticks,20,0.9005208333333334,0.08828976033476794,0.8630208333333333,0.9385416666666668,0.7604166666666666,1.09375
+FedLoRA-Naive,max_buffer_wait_ticks,20,0.0,0.0,0.0,0.0,0.0,0.0
+FFA-LoRA Baseline,max_buffer_wait_ticks,20,0.0,0.0,0.0,0.0,0.0,0.0
+BOFL-Buffered-Gated,max_buffer_wait_ticks,20,3.7,0.6569466853317862,3.45,4.0,3.0,5.0
+FedLoRA-Naive,clients_scheduled,20,8.0,0.0,8.0,8.0,8.0,8.0
+FFA-LoRA Baseline,clients_scheduled,20,8.0,0.0,8.0,8.0,8.0,8.0
+BOFL-Buffered-Gated,clients_scheduled,20,8.0,0.0,8.0,8.0,8.0,8.0
+FedLoRA-Naive,clients_with_arrivals,20,8.0,0.0,8.0,8.0,8.0,8.0
+FFA-LoRA Baseline,clients_with_arrivals,20,8.0,0.0,8.0,8.0,8.0,8.0
+BOFL-Buffered-Gated,clients_with_arrivals,20,8.0,0.0,8.0,8.0,8.0,8.0
+FedLoRA-Naive,clients_with_admitted_updates,20,8.0,0.0,8.0,8.0,8.0,8.0
+FFA-LoRA Baseline,clients_with_admitted_updates,20,8.0,0.0,8.0,8.0,8.0,8.0
+BOFL-Buffered-Gated,clients_with_admitted_updates,20,7.95,0.22360679774997894,7.85,8.0,7.0,8.0
+FedLoRA-Naive,failed_clients,20,0.0,0.0,0.0,0.0,0.0,0.0
+FFA-LoRA Baseline,failed_clients,20,0.0,0.0,0.0,0.0,0.0,0.0
+BOFL-Buffered-Gated,failed_clients,20,0.0,0.0,0.0,0.0,0.0,0.0
+FedLoRA-Naive,excluded_clients,20,0.0,0.0,0.0,0.0,0.0,0.0
+FFA-LoRA Baseline,excluded_clients,20,0.0,0.0,0.0,0.0,0.0,0.0
+BOFL-Buffered-Gated,excluded_clients,20,0.0,0.0,0.0,0.0,0.0,0.0
+FedLoRA-Naive,failed_jobs,20,0.0,0.0,0.0,0.0,0.0,0.0
+FFA-LoRA Baseline,failed_jobs,20,0.0,0.0,0.0,0.0,0.0,0.0
+BOFL-Buffered-Gated,failed_jobs,20,0.0,0.0,0.0,0.0,0.0,0.0
+FedLoRA-Naive,missing_updates,20,0.0,0.0,0.0,0.0,0.0,0.0
+FFA-LoRA Baseline,missing_updates,20,0.0,0.0,0.0,0.0,0.0,0.0
+BOFL-Buffered-Gated,missing_updates,20,0.0,0.0,0.0,0.0,0.0,0.0
+FedLoRA-Naive,alie_submitted,20,8.3,0.5712405705774795,8.05,8.55,7.0,9.0
+FFA-LoRA Baseline,alie_submitted,20,8.3,0.5712405705774795,8.05,8.55,7.0,9.0
+BOFL-Buffered-Gated,alie_submitted,20,8.3,0.5712405705774795,8.05,8.55,7.0,9.0
+FedLoRA-Naive,alie_rejected,20,0.0,0.0,0.0,0.0,0.0,0.0
+FFA-LoRA Baseline,alie_rejected,20,0.0,0.0,0.0,0.0,0.0,0.0
+BOFL-Buffered-Gated,alie_rejected,20,3.25,2.1490511982341367,2.35,4.2,0.0,8.0
+FedLoRA-Naive,scaling_submitted,20,7.85,0.48936048492959283,7.65,8.05,7.0,9.0
+FFA-LoRA Baseline,scaling_submitted,20,7.85,0.48936048492959283,7.65,8.05,7.0,9.0
+BOFL-Buffered-Gated,scaling_submitted,20,7.85,0.48936048492959283,7.65,8.05,7.0,9.0
+FedLoRA-Naive,scaling_rejected,20,0.0,0.0,0.0,0.0,0.0,0.0
+FFA-LoRA Baseline,scaling_rejected,20,0.0,0.0,0.0,0.0,0.0,0.0
+BOFL-Buffered-Gated,scaling_rejected,20,5.3,1.6575187543592476,4.6,6.0,2.0,8.0
+FedLoRA-Naive,sign_flip_submitted,20,7.5,0.512989176042577,7.3,7.7,7.0,8.0
+FFA-LoRA Baseline,sign_flip_submitted,20,7.5,0.512989176042577,7.3,7.7,7.0,8.0
+BOFL-Buffered-Gated,sign_flip_submitted,20,7.5,0.512989176042577,7.3,7.7,7.0,8.0
+FedLoRA-Naive,sign_flip_rejected,20,0.0,0.0,0.0,0.0,0.0,0.0
+FFA-LoRA Baseline,sign_flip_rejected,20,0.0,0.0,0.0,0.0,0.0,0.0
+BOFL-Buffered-Gated,sign_flip_rejected,20,6.3,1.3416407864998738,5.7,6.85,4.0,8.0

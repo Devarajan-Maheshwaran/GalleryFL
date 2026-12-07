@@ -7,14 +7,19 @@ from the repository root after the Python, image and JVM checks have finished.
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import platform
+import sys
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def summarize(results: Path) -> dict:
+def summarize(results: Path, bofl_results: Path | None = None) -> dict:
+    bofl_results = bofl_results if bofl_results is not None else results
+    evidence_paths = [results / name for name in ("tests.xml", "kotlin_core.json", "backbone_smoke.json", "artifact_evaluation.json")]
+    evidence_paths += [bofl_results / name for name in ("bofl_ablation_metrics.csv", "bofl_trace.json")]
     root = ET.parse(results / "tests.xml").getroot()
     suites = [root] if root.tag == "testsuite" else list(root.findall("testsuite"))
     counts = {key: sum(int(s.get(key, 0)) for s in suites)
@@ -23,7 +28,7 @@ def summarize(results: Path) -> dict:
     smoke = json.loads((results / "backbone_smoke.json").read_text())
     artifacts = json.loads((results / "artifact_evaluation.json").read_text())
     from experiments.bofl_plots import read_bundle
-    _, bofl = read_bundle(results / "bofl_ablation_metrics.csv", results / "bofl_trace.json")
+    _, bofl = read_bundle(bofl_results / "bofl_ablation_metrics.csv", bofl_results / "bofl_trace.json")
     replay_cases = [case for case in root.iter("testcase")
                     if case.get("name") == "test_default_cli_reproduces_committed_csv_and_generates_trace_based_figures"]
     replay_passed = len(replay_cases) == 1 and not any(replay_cases[0].find(tag) is not None
@@ -44,7 +49,7 @@ def summarize(results: Path) -> dict:
         digest.update(str(path.relative_to(ROOT)).encode())
         digest.update(b"\0" + path.read_bytes() + b"\0")
     return {
-        "command": "python -m scripts.summarize_checks",
+        "producer": "scripts.summarize_checks.summarize",
         "source_tree_sha256": digest.hexdigest(),
         "source_fingerprint_scope": "Paths and bytes of .py/.kt/.js/.html/.css under server, experiments, scripts, tests and Android main/java; model hashes recorded separately",
         "schema_version": 1, "passed": bool(passed), "python_tests": counts,
@@ -58,16 +63,23 @@ def summarize(results: Path) -> dict:
         "bofl_reproduction_test_passed": replay_passed,
         "bofl_reference_matches_current_implementation": bofl_current,
         "bofl_scope": "Controlled cached-feature classifier, not Android LoRA, privacy certification or a robustness success criterion",
-        "evidence": ["tests.xml", "kotlin_core.json", "backbone_smoke.json", "artifact_evaluation.json",
-                     "bofl_ablation_metrics.csv", "bofl_trace.json"],
+        "evidence": [os.path.relpath(path, results) for path in evidence_paths],
+        "evidence_sha256": {os.path.relpath(path, results): hashlib.sha256(path.read_bytes()).hexdigest()
+                            for path in evidence_paths},
         "scope": "CPU Python, cached-feature BOFL replay, real LiteRT inference, REST/WebSocket integration, Kotlin/JVM math/codec and syntax; not phone acceptance",
     }
 
 
 def main():
-    argparse.ArgumentParser(description=__doc__).parse_args()
-    results = ROOT / "results"
-    report = summarize(results)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--results-dir", type=Path, default=ROOT / "results",
+                        help="Directory containing the four check reports; write verification.json/checks.svg only here")
+    parser.add_argument("--bofl-results-dir", type=Path,
+                        help="Read-only directory for the existing BOFL CSV/trace; defaults to --results-dir")
+    args = parser.parse_args()
+    results = args.results_dir
+    report = summarize(results, args.bofl_results_dir)
+    report["command"] = [sys.executable, "-m", "scripts.summarize_checks", *sys.argv[1:]]
     (results / "verification.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     passed = report["passed"]
     label = "Python + JVM + BOFL replay" if passed else "checks need attention"

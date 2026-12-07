@@ -182,9 +182,65 @@ def test_reporting_module_import_does_not_read_or_rewrite_evidence(monkeypatch):
     assert callable(module.summarize) and callable(module.main)
 
 
+@pytest.mark.parametrize("module", ["experiments.verify_model", "scripts.smoke_backbone"])
+def test_verification_cli_records_actual_output_and_flags(tmp_path, module):
+    import subprocess
+    import sys
+    output = tmp_path / "fresh-report.json"
+    arguments = ["--output", str(output)]
+    if module == "scripts.smoke_backbone":
+        directory = ROOT / ".cache/smoke-images"
+        if not (directory / "astronaut.png").exists():
+            pytest.skip("Pinned public-image fixtures not cached")
+        pytest.importorskip("ai_edge_litert")
+        arguments += ["--features", str(tmp_path / "smoke.npz"), "--image-dir", str(directory)]
+    command = [sys.executable, "-m", module, *arguments]
+    subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=30, check=True)
+    report = json.loads(output.read_text())
+    assert report["command"] == command
+    assert "--download" not in report["command"]
+    assert "results/artifact_evaluation.json" not in report["command"]
+
+
+def test_summary_cli_uses_explicit_reports_without_overwriting_historical_evidence(tmp_path):
+    import os
+    import shutil
+    import subprocess
+    import sys
+    import xml.etree.ElementTree as ET
+
+    # Reuse saved report fixtures to test output routing/provenance only, not
+    # to pretend that another engineering verification happened inside this test.
+    historical = ROOT / "results"
+    reports = tmp_path / "checks"
+    reports.mkdir()
+    names = ("tests.xml", "kotlin_core.json", "backbone_smoke.json", "artifact_evaluation.json")
+    protected = [historical / name for name in (*names, "verification.json", "checks.svg",
+                                               "bofl_ablation_metrics.csv", "bofl_trace.json")]
+    before = {path: hashlib.sha256(path.read_bytes()).hexdigest() for path in protected}
+    for name in names:
+        shutil.copyfile(historical / name, reports / name)
+    command = [sys.executable, "-m", "scripts.summarize_checks", "--results-dir", str(reports),
+               "--bofl-results-dir", str(historical)]
+    subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=20, check=True)
+    report = json.loads((reports / "verification.json").read_text())
+    assert report["command"] == command and report["passed"]
+    suites = ET.parse(reports / "tests.xml").getroot().iter("testsuite")
+    assert report["python_tests"]["tests"] == sum(int(s.get("tests", 0)) for s in suites)
+    assert (reports / "checks.svg").is_file()
+    for name in ("bofl_ablation_metrics.csv", "bofl_trace.json"):
+        relative = os.path.relpath(historical / name, reports)
+        assert relative in report["evidence"]
+        assert report["evidence_sha256"][relative] == before[historical / name]
+        assert not (reports / name).exists()
+    missing_reference = [*command[:-1], str(tmp_path / "missing-reference")]
+    assert subprocess.run(missing_reference, cwd=ROOT, capture_output=True, timeout=20).returncode != 0
+    assert all(hashlib.sha256(path.read_bytes()).hexdigest() == digest for path, digest in before.items())
+
+
 @pytest.mark.parametrize("module", [
     "experiments.head_pipeline", "experiments.verify_model", "scripts.check_kotlin_core",
-    "scripts.check_running_server", "scripts.smoke_backbone", "scripts.summarize_checks",
+    "scripts.check_running_server", "scripts.smoke_backbone", "scripts.summarize_checks", "experiments.bofl_multiseed",
 ])
 def test_reorganized_module_cli_help_is_read_only(module):
     import subprocess

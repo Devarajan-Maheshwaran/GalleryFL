@@ -1,0 +1,51 @@
+{
+  "producer": "scripts.summarize_checks.summarize",
+  "source_tree_sha256": "678496f84e75783270f58cdb3a19f4899cbc7a38fb2f93800833458e87d112ce",
+  "source_fingerprint_scope": "Paths and bytes of .py/.kt/.js/.html/.css under server, experiments, scripts, tests and Android main/java; model hashes recorded separately",
+  "schema_version": 1,
+  "passed": true,
+  "python_tests": {
+    "tests": 155,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "python_test_seconds": 24.588,
+  "python_version": "3.11.2",
+  "kotlin_jvm_core_passed": true,
+  "public_real_image_smoke_count": 8,
+  "backbone_sha256": "24d30971cb279c7aeaf5700dafc8c3aa558a172a4fcd8436149f033a24687e50",
+  "android_apk_built": false,
+  "android_device_tested": false,
+  "windows_executable_rebuilt_or_executed": false,
+  "new_gallery_accuracy_gain_established": false,
+  "bofl_reproduction_test_passed": true,
+  "bofl_reference_matches_current_implementation": true,
+  "bofl_scope": "Controlled cached-feature classifier, not Android LoRA, privacy certification or a robustness success criterion",
+  "evidence": [
+    "tests.xml",
+    "kotlin_core.json",
+    "backbone_smoke.json",
+    "artifact_evaluation.json",
+    "../bofl_ablation_metrics.csv",
+    "../bofl_trace.json"
+  ],
+  "evidence_sha256": {
+    "tests.xml": "823f7731e83cc4bc7f5585d2ec6ae1ef514295966739b283bf2cfcfebfb036ea",
+    "kotlin_core.json": "bb26b5c85b1fe541a8b074963d5eaeb7782e0dd54ef88ba20b81cf9123f782ae",
+    "backbone_smoke.json": "3b4fbc6b39ed3af30155f18014c7c5c6e724262ecbe327f5255edddf7a3ec92e",
+    "artifact_evaluation.json": "dfe1a3e3b21ce42aa37bfd69afe2d3a544ae8b9b5e5a6afadc16aa0361209b0f",
+    "../bofl_ablation_metrics.csv": "e99821785885cad75b12dc6ddae2e7876369c8853fb5b9d8518f25b0476be513",
+    "../bofl_trace.json": "1ec76c839a8b329af0314a8290ac227f5cd753836dd2dd52aace8f82f745d616"
+  },
+  "scope": "CPU Python, cached-feature BOFL replay, real LiteRT inference, REST/WebSocket integration, Kotlin/JVM math/codec and syntax; not phone acceptance",
+  "command": [
+    "/home/user/GalleryFL/.venv/bin/python",
+    "-m",
+    "scripts.summarize_checks",
+    "--results-dir",
+    "results/architecture_audit_v1",
+    "--bofl-results-dir",
+    "results"
+  ]
+}

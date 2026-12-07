@@ -54,6 +54,24 @@ def test_rate_limit_is_session_scoped_without_sleeping():
     assert limiter.check("a",1,"session-2")
 
 
+@pytest.mark.parametrize("session", [None, ""])
+@pytest.mark.parametrize("method", ["submit_client_update", "skip_client_update"])
+def test_coordinator_rejects_missing_session_even_without_api_validation(manager, tmp_path, session, method):
+    coordinator = FLCoordinator(ServerConfig(), MetricsStore(str(tmp_path / "history.json")), manager)
+    coordinator.is_training = True
+    coordinator.session_id = "current-session"
+    coordinator.current_round = 1
+    coordinator._round_key = (coordinator.session_id, 1, manager.current_version)
+    coordinator.round_participants = {"a", "b"}
+    metadata = {"round": 1, "base_model_version": manager.current_version, "session_id": session}
+    if method == "submit_client_update":
+        accepted = coordinator.submit_client_update("a", manager.global_weights, metadata)
+    else:
+        accepted = coordinator.skip_client_update("a", metadata)
+    assert not accepted and coordinator.last_rejection_reason == "missing_session"
+    assert not coordinator.client_updates and not coordinator.skipped_clients
+
+
 async def test_stale_timeout_cannot_close_a_new_session(manager, tmp_path):
     store=MetricsStore(str(tmp_path / "history.json"))
     coordinator=FLCoordinator(ServerConfig(max_rounds=1),store,manager)
@@ -103,6 +121,45 @@ async def test_stop_wins_over_awaited_real_evaluation(manager, tmp_path):
     finally:
         finish.set(); coordinator.stop()
         ws_manager.online_clients.clear(); ws_manager.online_clients.update(online)
+
+
+@pytest.mark.parametrize("max_rounds", [1, 2])
+async def test_restart_during_completion_broadcast_cannot_advance_new_session(manager, tmp_path, monkeypatch, max_rounds):
+    store = MetricsStore(str(tmp_path / "history.json"))
+    coordinator = FLCoordinator(ServerConfig(max_rounds=max_rounds), store, manager)
+    online = ws_manager.online_clients.copy()
+    replacement = {}
+
+    async def restart_on_completion(message):
+        if message["type"] == "round_completed":
+            coordinator.stop()
+            assert await coordinator.start_training()
+            replacement["key"] = coordinator._round_key
+
+    monkeypatch.setattr(ws_manager, "broadcast", restart_on_completion)
+    try:
+        ws_manager.online_clients.update({"a", "b"})
+        for cid in ("a", "b"):
+            coordinator.register_client(cid, {})
+        assert await coordinator.start_training()
+        old_key = coordinator._round_key
+        for cid in ("a", "b"):
+            update = [w.copy() for w in manager.global_weights]
+            update[3][0] += 1e-5
+            coordinator.client_updates[cid] = update
+            coordinator.client_metadata[cid] = {
+                "num_samples": 8, "human_labeled_samples": 8, "pseudo_labeled_samples": 0,
+            }
+        await coordinator._aggregate_and_advance(old_key)
+        assert replacement["key"][0] != old_key[0]
+        assert coordinator.is_training
+        assert coordinator.current_round == 1
+        assert coordinator._round_key == replacement["key"]
+        assert len(store.history) == 1 and store.history[0].session_id == old_key[0]
+    finally:
+        coordinator.stop()
+        ws_manager.online_clients.clear()
+        ws_manager.online_clients.update(online)
 
 
 async def test_auxiliary_storage_failure_stops_after_atomic_model_commit(manager, tmp_path, monkeypatch):

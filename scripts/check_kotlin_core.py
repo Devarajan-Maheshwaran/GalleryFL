@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile and execute the production Kotlin head/trainer/policy/codec on a JVM.
+"""Compile and execute production Kotlin math, codec and sync control on a JVM.
 
 Requires a local Kotlin compiler/JDK. Uses real cached backbone features and,
 when available, the public-image smoke features. This is not an Android build.
@@ -20,7 +20,8 @@ import numpy as np
 from experiments.head_pipeline import ROOT, sha256
 sys.path.insert(0, str(ROOT / "server"))
 from model_eval import atomic_write_json, probabilities
-from model_manager import LAYER_SCHEMA
+from model_manager import LAYER_SCHEMA, ModelManager
+from dependability import verify_integrity
 from experiments.privacy_reference import gaussian_sigma
 
 
@@ -43,8 +44,8 @@ def run(kotlinc: str, output: Path):
     feature_bytes = struct.pack("<I", len(features)) + b"".join(struct.pack("<i", int(y)) + x.astype("<f4").tobytes() for x, y in zip(features, labels))
     (directory / "features.bin").write_bytes(feature_bytes)
     sources = ROOT / "android/app/src/main/java/com/fgt/galleryfl/data"
-    files = [sources / name for name in ("ml/ClassificationHead.kt", "ml/ClassificationPolicy.kt", "ml/DPNoiseInjector.kt", "ml/LocalTrainer.kt", "network/WeightSerializer.kt", "taxonomy/TaxonomyConfig.kt", "taxonomy/TaxonomyFolderPolicy.kt")]
-    command = [kotlinc, *map(str, files), str(ROOT / "tests/kotlin/CoreChecks.kt"), "-include-runtime", "-d", str(directory / "checks.jar")]
+    files = [sources / name for name in ("ml/ClassificationHead.kt", "ml/ClassificationPolicy.kt", "ml/DPNoiseInjector.kt", "ml/LocalTrainer.kt", "network/WeightSerializer.kt", "network/ModelReconciler.kt", "taxonomy/TaxonomyConfig.kt", "taxonomy/TaxonomyFolderPolicy.kt")]
+    command = [kotlinc, *map(str, files), str(ROOT / "tests/kotlin/CoreChecks.kt"), str(ROOT / "tests/kotlin/SyncChecks.kt"), "-include-runtime", "-d", str(directory / "checks.jar")]
     subprocess.run(command, check=True, cwd=ROOT)
     compiler_lib = Path(kotlinc).resolve().parents[1] / "lib/kotlin-compiler.jar"
     syntax_jar = directory / "syntax.jar"
@@ -55,9 +56,17 @@ def run(kotlinc: str, output: Path):
         raise RuntimeError("Set JAVA_HOME to a JDK")
     syntax = subprocess.check_output([java, "-cp", str(syntax_jar) + os.pathsep + str(compiler_lib),
                                       "SyntaxCheckKt", str(ROOT / "android")], text=True)
-    subprocess.run([java, "-jar", str(directory / "checks.jar"), str(directory / "head.txt"), str(directory / "features.bin"),
+    synchronization = subprocess.check_output([java, "-cp", str(directory / "checks.jar"), "SyncChecks"], text=True, cwd=ROOT).splitlines()
+    subprocess.run([java, "-cp", str(directory / "checks.jar"), "CoreChecksKt", str(directory / "head.txt"), str(directory / "features.bin"),
                     str(directory / "output.json"), str(directory / "updated_head.txt")], check=True, cwd=ROOT)
     kotlin = json.loads((directory / "output.json").read_text())
+    # Exercise the reverse wire direction with the production Python decoder,
+    # not only a Kotlin-to-Kotlin round trip or inference comparison.
+    decoded_update = ModelManager(str(model.parent)).deserialize_weights((directory / "updated_head.txt").read_text())
+    valid, reason, _ = verify_integrity(decoded_update, weights)
+    if not valid:
+        raise AssertionError(f"Python rejected the real Kotlin training payload: {reason}")
+    kotlin["python_decoded_kotlin_update_integrity"] = True
     reference = probabilities(features, weights)
     measured = np.asarray(kotlin.pop("predictions"))
     error = float(np.max(np.abs(reference - measured)))
@@ -74,10 +83,10 @@ def run(kotlinc: str, output: Path):
     policy_agrees = selected == kotlin["selected_classes"] and tuple(kotlin["labels"]) == LABELS
     passed = error <= 1e-4 and decisions_equal == len(features) and policy_agrees
     # Report the measured parity instead of silently loosening a tolerance.
-    report = {"command": "python -m scripts.check_kotlin_core --kotlinc <local-kotlinc> --output results/kotlin_core.json",
-              "purpose": "Production Kotlin/JVM math and codec on real backbone features; not phone performance or classification accuracy",
+    report = {"command": [sys.executable, "-m", "scripts.check_kotlin_core", "--kotlinc", str(kotlinc), "--output", str(output)],
+              "purpose": "Production Kotlin/JVM math and codec on real backbone features, plus deterministic synchronization control; not an Android build or phone acceptance",
               "passed": passed, "probability_tolerance": 1e-4, "selective_policy_agrees": policy_agrees,
-              "kotlin_syntax": syntax.strip(),
+              "kotlin_syntax": syntax.strip(), "synchronization_checks": synchronization,
               "kotlin_compiler": subprocess.check_output([kotlinc, "-version"], stderr=subprocess.STDOUT, text=True).strip(),
               "num_feature_rows": len(features), "cached_labeled_rows": int(np.sum(labels >= 0)),
               "fresh_public_image_rows": int(np.sum(labels < 0)),
