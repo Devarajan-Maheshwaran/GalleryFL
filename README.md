@@ -60,6 +60,7 @@ are not rewritten. These are implemented behaviors, not completed device accepta
 
 The [recorded evaluation](results/artifact_evaluation.json) of the shipped head on
 the 4,952-row cache gives **34.07% accuracy / 0.3055 macro F1**.
+The 0.3055 macro-F1 is measured on the COCO Maintrain 10K parent-proxy cache ([server/models/baseline_metrics.json](server/models/baseline_metrics.json)), and `documents` and `events` are deliberately never auto-assigned because COCO is a weak proxy ([TaxonomyConfig.kt](android/app/src/main/java/com/fgt/galleryfl/data/taxonomy/TaxonomyConfig.kt)).
 Macro F1 averages class F1 scores equally, including less frequent classes.
 Confidence filtering gives **60.04% selective accuracy at 11.07% coverage**:
 only 548 rows are selected, leaving 4,404 unclassified. This is not representative personal-gallery accuracy.
@@ -118,7 +119,7 @@ for each arm's actual operator; noise ratio is a signal-relative diagnostic, not
 <!-- BOFL_RESULTS_END -->
 
 - **The algebraic mismatch disappears in both frozen-A arms.** Their gaps are at floating-point precision; this is not a benefit unique to full BOFL.
-- **A filter that rejects too much.** BOFL rejects **20/26 attacks (76.9% attack-rejection rate, TPR)** and **45/70 honest updates (64.3% false-rejection rate, FPR)**. Its macro F1 is **0.2421**, versus **0.2525** for naive.
+- **A filter that rejects too much.** In the seed-2026 single-seed reference, BOFL rejects **20/26 attacks (76.9% attack-rejection rate, TPR `0.769231`)** and **45/70 honest updates (64.3% false-rejection rate, FPR `0.642857`)**, with macro F1 **0.2421** versus **0.2525** for naive. Across the 20-seed study (`n=20`, [summary.csv](results/bofl_multiseed_v1/summary.csv)), BOFL's mean TPR is **0.6261** (descriptive 95% CI **0.5774-0.6800**) and mean FPR is **0.5448** (descriptive 95% CI **0.5073-0.5790**). The seed-2026 figures are a single-seed reference and are not representative of the 20-seed distribution.
 - **The cause remains open.** Losing useful honest updates is one possible explanation, not an established minority-class starvation effect. BOFL changes buffering, weighting, clipping adaptation and admission together, so this is not an isolated gate ablation.
 
 ![Validation loss, test macro F1 and aggregation gap.](docs/assets/bofl_convergence_and_crossterm.svg)
@@ -141,19 +142,86 @@ not generalization to new galleries.
 | FFA-LoRA Baseline | 0.28182 +/- 0.00373 | 0.24200 +/- 0.00386 | [0.24034, 0.24363] |
 | BOFL-Buffered-Gated | 0.28268 +/- 0.00179 | 0.24113 +/- 0.00186 | [0.24031, 0.24190] |
 
-BOFL's mean attack-labelled rejection is **62.61%** (95% CI **57.74-68.00%**), alongside
-**54.48% honest rejection** (95% CI **50.73-57.90%**). It accepts only **45.52%** of
+BOFL's mean attack-labelled rejection is **62.61%** (descriptive 95% CI **57.74-68.00%**, `n=20`), alongside
+**54.48% honest rejection** (descriptive 95% CI **50.73-57.90%**, `n=20`). It accepts only **45.52%** of
 honest updates on average. The original rejection percentages are not stable point
 estimates, although high honest rejection persists across these runs. Two ALIE
 jobs per arm used the documented benign fallback; they remain in the original
 scoring denominator, as detailed in the protocol.
 
-The paired macro-F1 difference, BOFL minus naive, is **-0.002392**
-(95% CI **[-0.004902, -0.0000216]**); versus FFA it is **-0.000871**
-(**[-0.002445, 0.000647]**). These approximate, unadjusted percentile-bootstrap
+#### Multi-seed findings (`n=20`)
+
+From [results/bofl_multiseed_v1/summary.csv](results/bofl_multiseed_v1/summary.csv) and [results/bofl_multiseed_v1/paired_comparisons.csv](results/bofl_multiseed_v1/paired_comparisons.csv) (`n=20` seeds):
+
+- **Absolute rejection balance:** BOFL rejects more honest updates in absolute terms (**39.4 of 72.35** submitted, `n=20`) than attacks (**14.85 of 23.65** submitted, `n=20`).
+- **Zero-admission flushes:** BOFL averages **2.7** zero-admission flushes per 24-flush run (`n=20`), meaning some aggregations admit no updates.
+- **Mechanisms that worked:** Mean staleness fell from **4.577** (naive/FFA) to **1.130** server updates (BOFL, `n=20`), and the rank-4 cross-term error is **1.07e-17** (BOFL) / **4.09e-17** (FFA) versus **0.2361** (naive, `n=20`).
+
+On the paired macro-F1 comparison (BOFL minus naive, `n=20`), the deficit appeared in **14 of 20** paired seeds with a mean of **-0.00239** and a descriptive 95% bootstrap interval (`[-0.004902, -0.0000216]`) whose upper bound is essentially zero, so it is a consistent negative direction rather than an established effect. Versus FFA, the paired macro-F1 mean is **-0.000871** (descriptive 95% CI **[-0.002445, 0.000647]**, straddling zero). These approximate, unadjusted percentile-bootstrap
 intervals resample whole seeds 50,000 times, not individual updates or clients.
-The near-zero bound and small fixed-cache study do not justify a significance,
-causality or BOFL-superiority claim. Paired accuracy intervals include zero.
+The near-zero bound and small fixed-cache study do not justify a causality or BOFL-superiority claim. Paired accuracy intervals include zero.
+
+### Commit-guard ablation
+
+To evaluate the shipped server validation guard (`dependability.candidate_decision`) in the same paired multi-seed methodology, [scripts/verify_guard_multiseed.py](scripts/verify_guard_multiseed.py) reuses the local trainer, DP noise calibration, Dirichlet partitioning, and pseudo-labelling from [scripts/verify_guard_ten_seeds.py](scripts/verify_guard_ten_seeds.py).
+
+- **Protocol:** `20` BOFL seeds (`2027`–`2046`), `10` rounds, `5` clients, Dirichlet `alpha = 0.25`, `1` local epoch, `lr = 0.05`, FedProx `mu = 0.01`, per-example clip `1.0`, server clip `1.0`, `epsilon = 3.0`, `delta = 1e-5`, confidence-gated pseudo-labels (`threshold = 0.80`), `30%` explicit user-correction fraction, starting from the deployed `0.3055` head (`head_weights.npz`), evaluated on a held-out `30%` test slice (`20%` of the remaining `70%` used as the guard selection slice).
+- **Environment divergence:** Executed on `Python 3.13.7` / `numpy 2.5.5` / `Windows`, whereas the committed BOFL reference artefacts (`results/bofl_multiseed_v1/`) were produced on `Python 3.11.2` / `numpy 1.26.4` / `Linux`.
+- **Scope note:** This is COCO-proxy cached-feature evidence (`validation_features.npz`), not gallery-domain accuracy.
+
+| Arm | `n` | Test macro-F1 mean | Delta mean | Delta SD | Descriptive 95% CI (delta) | Min | Max |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Guarded | 20 | 0.308359 | +0.000241 | 0.001147 | [-0.000270, 0.000709] (straddles zero) | -0.002327 | +0.001862 |
+| Unguarded | 20 | 0.307305 | -0.000814 | 0.001770 | [-0.001596, -0.000092] | -0.004978 | +0.002648 |
+
+This is a 3-4 fold reduction in regression frequency on a cached COCO-proxy validation set with pseudo-labels and local DP enabled. It is not evidence about private gallery distributions, and I have not established why the guard rejects 73% of rounds.
+
+- **Paired difference (`guarded - unguarded`, `n=20`):** mean **+0.001055**, SD **0.001969**, descriptive 95% CI **[+0.000244, +0.001920]** (excludes zero); guarded was better on **15** seeds, tied on **0**, and worse on **5** seeds.
+- **Guard rejections:** Across `200` guarded rounds (`20` seeds x `10` rounds), the guard rejected **146** rounds and admitted **54** updates.
+- **Regression note (`n=20`):** **8 of 20** guarded seeds regressed (versus **16 of 20** unguarded seeds); the guard reduces regression frequency but does not prevent it.
+- **Ten-seed committed reference (`n=10`, seeds `0`–`9`):** [guard_ablation_ten_seeds.csv](results/guard_ablation_ten_seeds.csv) / [guard_ablation_ten_seeds.summary.json](results/guard_ablation_ten_seeds.summary.json) (same `rounds=10`, `clients=5`, `alpha=0.25`, `epsilon=3.0`, pseudo-labels on, deployed head) records guarded mean delta **+0.000285** (**7/10** non-regressing, **3** regressed) versus unguarded mean delta **-0.000481** (**3/10** non-regressing, **7** regressed). Both the ten-seed committed reference and the twenty-seed BOFL-seed run are reported separately without treating either as superseding the other.
+
+#### DP utility sweep (`n=5` seeds, `10` rounds)
+
+Sweeping `epsilon` in `{0.0, 1.0, 3.0, 8.0}` across the first `5` seeds (`2027`–`2031`, `baseline_test_macro_f1` mean `0.299627`):
+
+| `epsilon` | Arm | `n` | `sigma_analytic_n300_steps1` | Test macro-F1 mean | Delta mean | Descriptive 95% CI (delta) |
+|---:|---|---:|---:|---:|---:|---:|
+| 0.0 | Guarded | 5 | 0.000000 | 0.299957 | +0.000330 | [0.000000, +0.000978] (lower bound at zero) |
+| 0.0 | Unguarded | 5 | 0.000000 | 0.299797 | +0.000170 | [-0.000637, +0.000958] (straddles zero) |
+| 1.0 | Guarded | 5 | 0.032670 | 0.298966 | -0.000661 | [-0.002482, +0.001160] (straddles zero) |
+| 1.0 | Unguarded | 5 | 0.032670 | 0.299059 | -0.000568 | [-0.001971, +0.000652] (straddles zero) |
+| 3.0 | Guarded | 5 | 0.011318 | 0.300493 | +0.000865 | [+0.000169, +0.001562] |
+| 3.0 | Unguarded | 5 | 0.011318 | 0.299102 | -0.000525 | [-0.001969, +0.000919] (straddles zero) |
+| 8.0 | Guarded | 5 | 0.004602 | 0.300139 | +0.000512 | [-0.000134, +0.001170] (straddles zero) |
+| 8.0 | Unguarded | 5 | 0.004602 | 0.299477 | -0.000151 | [-0.001050, +0.000748] (straddles zero) |
+
+The DP sweep uses 5 seeds and 10 rounds per cell. Guarded deltas are non-monotone in epsilon (+0.000330, -0.000661, +0.000865, +0.000512 for epsilon 0, 1, 3, 8), and the per-seed standard deviation is of the same order as the differences between adjacent epsilons. This sweep therefore does not establish a utility cost, nor a safe operating point. It records the noise scale (`sigma_analytic_n300_steps1` from 0.0327 at epsilon 1 down to 0.0046 at epsilon 8) and the fact that no epsilon level reached significance against the epsilon=0 arm.
+
+#### Extended DP utility sweep (`n=20` seeds, `10` rounds, `results/guard_dp_sweep_v2/`)
+
+Re-running the same sweep across all `20` BOFL seeds (`2027`–`2046`, `baseline_test_macro_f1` mean `0.308119`):
+
+| `epsilon` | Arm | `n` | `sigma_analytic_n300_steps1` | Delta mean | Delta SD | Descriptive 95% CI (delta) | Pos / Zero / Neg |
+|---:|---|---:|---:|---:|---:|---|---|
+| 0.0 | Guarded | 20 | 0.000000 | +0.000055 | 0.000497 | [-0.000143, +0.000280] (contains zero) | 5 / 13 / 2 |
+| 0.0 | Unguarded | 20 | 0.000000 | -0.000890 | 0.001698 | [-0.001637, -0.000188] | 7 / 0 / 13 |
+| 1.0 | Guarded | 20 | 0.032670 | -0.000761 | 0.002038 | [-0.001678, +0.000066] (contains zero) | 11 / 0 / 9 |
+| 1.0 | Unguarded | 20 | 0.032670 | -0.000662 | 0.002701 | [-0.001831, +0.000472] (contains zero) | 10 / 0 / 10 |
+| 3.0 | Guarded | 20 | 0.011318 | +0.000241 | 0.001147 | [-0.000273, +0.000711] (contains zero) | 11 / 1 / 8 |
+| 3.0 | Unguarded | 20 | 0.011318 | -0.000814 | 0.001770 | [-0.001592, -0.000071] | 4 / 0 / 16 |
+| 8.0 | Guarded | 20 | 0.004602 | +0.000143 | 0.001207 | [-0.000434, +0.000596] (contains zero) | 12 / 5 / 3 |
+| 8.0 | Unguarded | 20 | 0.004602 | -0.001042 | 0.001517 | [-0.001710, -0.000421] | 4 / 0 / 16 |
+
+Guarded deltas at `n=20` are not monotone in `epsilon` (`+0.000055, -0.000761, +0.000241, +0.000143`). Paired differences (`guarded - unguarded`, `n=20`) are: `epsilon = 0.0` mean **+0.000945** (descriptive 95% CI **[+0.000249, +0.001664]**, `13/0/7`), `epsilon = 1.0` mean **-0.000099** (descriptive 95% CI **[-0.001303, +0.001173]**, contains zero, `9/0/11`), `epsilon = 3.0` mean **+0.001055** (descriptive 95% CI **[+0.000231, +0.001911]**, `15/0/5`), and `epsilon = 8.0` mean **+0.001184** (descriptive 95% CI **[+0.000623, +0.001728]**, `16/0/4`).
+
+Reproducing commands:
+
+```bash
+python -m scripts.verify_guard_multiseed --out-dir results/guard_multiseed_v1 --pseudo-labels --epsilon 3.0
+python -m scripts.verify_guard_multiseed --out-dir results/guard_dp_sweep_v1 --dp-sweep
+python -m scripts.verify_guard_multiseed --out-dir results/guard_dp_sweep_v2 --dp-sweep --seeds 2027 2028 2029 2030 2031 2032 2033 2034 2035 2036 2037 2038 2039 2040 2041 2042 2043 2044 2045 2046
+```
 
 [Per-seed results](results/bofl_multiseed_v1/per_seed.csv),
 [all metric summaries](results/bofl_multiseed_v1/summary.csv),
