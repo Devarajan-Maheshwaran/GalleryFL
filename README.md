@@ -1,8 +1,14 @@
 # GalleryFL
 
 [![Stage 1: Android prototype](https://img.shields.io/badge/Stage_1-Android_prototype-526d82?style=flat-square)](#scope-and-architecture)
-[![Stage 2: cached-feature study](https://img.shields.io/badge/Stage_2-cached--feature_study-287c70?style=flat-square)](#controlled-bofl-results)
+[![Stage 2: cached-feature study](https://img.shields.io/badge/Stage_2-cached--feature_study-287c70?style=flat-square)](#controlled-bofl-results---federated-learning-benchmark)
 [![License: MIT](https://img.shields.io/badge/Code_license-MIT-64748b?style=flat-square)](LICENSE)
+
+**Start here**
+
+- **The main dependability result:** [guard ablation, 20 seeds](#guard-ablation-20-seeds---the-main-dependability-result) - the shipped commit guard against an unguarded arm.
+- **The federated-learning benchmark:** [BOFL benchmark code](experiments/bofl_benchmark.py) - the controlled low-rank benchmark behind the BOFL numbers.
+- **The Android baseline:** [Stage 1 baseline](#stage-1-baseline) - the recorded evaluation of the shipped head.
 
 Can a photo organizer learn from corrections without uploading the photos?
 GalleryFL explores that question through an Android gallery and Python coordinator,
@@ -102,66 +108,7 @@ Gaussian-noise streams are publicly seeded for replay, **not a private release**
 This is a lightweight gate, not FLAME's full clustering defense.
 [Settings, aggregation equations and literature links](docs/SRS.md#11-stage-2-controlled-bofl-verification).
 
-## Controlled BOFL results
-
-**Historical seed-2026 reference:** [CSV](results/bofl_ablation_metrics.csv) / [full trace](results/bofl_trace.json).
-Rates are fractions. `max E_cross` is the maximum measured factor-aggregation gap
-for each arm's actual operator; noise ratio is a signal-relative diagnostic, not a differential-privacy budget (`epsilon`).
-
-<!-- BOFL_RESULTS_START -->
-
-| Arm | Test acc. | Macro F1 | max E_cross | Noise ratio | Attack TPR | Honest FPR | Val. loss |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| FedLoRA-Naive | 0.287009 | 0.25245 | 0.226436 | 4.21375 | 0 | 0 | 2.78663 |
-| FFA-LoRA Baseline | 0.281974 | 0.243964 | 4.71377e-17 | 2.70887 | 0 | 0 | 2.73301 |
-| BOFL-Buffered-Gated | 0.282981 | 0.242133 | 2.36215e-17 | 2.60562 | 0.769231 | 0.642857 | 2.73182 |
-
-<!-- BOFL_RESULTS_END -->
-
-- **The algebraic mismatch disappears in both frozen-A arms.** Their gaps are at floating-point precision; this is not a benefit unique to full BOFL.
-- **A filter that rejects too much.** In the seed-2026 single-seed reference, BOFL rejects **20/26 attacks (76.9% attack-rejection rate, TPR `0.769231`)** and **45/70 honest updates (64.3% false-rejection rate, FPR `0.642857`)**, with macro F1 **0.2421** versus **0.2525** for naive. Across the 20-seed study (`n=20`, [summary.csv](results/bofl_multiseed_v1/summary.csv)), BOFL's mean TPR is **0.6261** (descriptive 95% CI **0.5774-0.6800**) and mean FPR is **0.5448** (descriptive 95% CI **0.5073-0.5790**). The seed-2026 figures are a single-seed reference and are not representative of the 20-seed distribution.
-- **The cause remains open.** Losing useful honest updates is one possible explanation, not an established minority-class starvation effect. BOFL changes buffering, weighting, clipping adaptation and admission together, so this is not an isolated gate ablation.
-
-![Validation loss, test macro F1 and aggregation gap.](docs/assets/bofl_convergence_and_crossterm.svg)
-*One seed-2026 run, not a multi-seed average. Curves share a processed-arrival axis; baselines make 96 server updates, BOFL 24.*
-
-![Honest/attack admission counts, rejection rates and staleness weights.](docs/assets/bofl_gate_diagnostics.svg)
-*Read attack rejection alongside honest rejection: blocking attacks is not enough if useful updates are also lost.*
-
-### Twenty-seed follow-up
-
-All **20 predeclared seeds, 2027-2046, completed**, with no failed or excluded runs.
-The benchmark code and every setting except the experiment seed stayed unchanged.
-Each seed pairs all three arms on the same client partitions, schedule and batches.
-The split and warm-start remain fixed: this measures random-condition sensitivity,
-not generalization to new galleries.
-
-| Arm | Accuracy mean +/- SD | Macro F1 mean +/- SD | Macro F1 95% CI |
-|---|---:|---:|---:|
-| FedLoRA-Naive | 0.28223 +/- 0.00490 | 0.24352 +/- 0.00523 | [0.24133, 0.24579] |
-| FFA-LoRA Baseline | 0.28182 +/- 0.00373 | 0.24200 +/- 0.00386 | [0.24034, 0.24363] |
-| BOFL-Buffered-Gated | 0.28268 +/- 0.00179 | 0.24113 +/- 0.00186 | [0.24031, 0.24190] |
-
-BOFL's mean attack-labelled rejection is **62.61%** (descriptive 95% CI **57.74-68.00%**, `n=20`), alongside
-**54.48% honest rejection** (descriptive 95% CI **50.73-57.90%**, `n=20`). It accepts only **45.52%** of
-honest updates on average. The original rejection percentages are not stable point
-estimates, although high honest rejection persists across these runs. Two ALIE
-jobs per arm used the documented benign fallback; they remain in the original
-scoring denominator, as detailed in the protocol.
-
-#### Multi-seed findings (`n=20`)
-
-From [results/bofl_multiseed_v1/summary.csv](results/bofl_multiseed_v1/summary.csv) and [results/bofl_multiseed_v1/paired_comparisons.csv](results/bofl_multiseed_v1/paired_comparisons.csv) (`n=20` seeds):
-
-- **Absolute rejection balance:** BOFL rejects more honest updates in absolute terms (**39.4 of 72.35** submitted, `n=20`) than attacks (**14.85 of 23.65** submitted, `n=20`).
-- **Zero-admission flushes:** BOFL averages **2.7** zero-admission flushes per 24-flush run (`n=20`), meaning some aggregations admit no updates.
-- **Mechanisms that worked:** Mean staleness fell from **4.577** (naive/FFA) to **1.130** server updates (BOFL, `n=20`), and the rank-4 cross-term error is **1.07e-17** (BOFL) / **4.09e-17** (FFA) versus **0.2361** (naive, `n=20`).
-
-On the paired macro-F1 comparison (BOFL minus naive, `n=20`), the deficit appeared in **14 of 20** paired seeds with a mean of **-0.00239** and a descriptive 95% bootstrap interval (`[-0.004902, -0.0000216]`) whose upper bound is essentially zero, so it is a consistent negative direction rather than an established effect. Versus FFA, the paired macro-F1 mean is **-0.000871** (descriptive 95% CI **[-0.002445, 0.000647]**, straddling zero). These approximate, unadjusted percentile-bootstrap
-intervals resample whole seeds 50,000 times, not individual updates or clients.
-The near-zero bound and small fixed-cache study do not justify a causality or BOFL-superiority claim. Paired accuracy intervals include zero.
-
-### Commit-guard ablation
+## Guard ablation (20 seeds) - the main dependability result
 
 To evaluate the shipped server validation guard (`dependability.candidate_decision`) in the same paired multi-seed methodology, [scripts/verify_guard_multiseed.py](scripts/verify_guard_multiseed.py) reuses the local trainer, DP noise calibration, Dirichlet partitioning, and pseudo-labelling from [scripts/verify_guard_ten_seeds.py](scripts/verify_guard_ten_seeds.py).
 
@@ -174,7 +121,9 @@ To evaluate the shipped server validation guard (`dependability.candidate_decisi
 | Guarded | 20 | 0.308359 | +0.000241 | 0.001147 | [-0.000270, 0.000709] (straddles zero) | -0.002327 | +0.001862 |
 | Unguarded | 20 | 0.307305 | -0.000814 | 0.001770 | [-0.001596, -0.000092] | -0.004978 | +0.002648 |
 
-This is a 3-4 fold reduction in regression frequency on a cached COCO-proxy validation set with pseudo-labels and local DP enabled. It is not evidence about private gallery distributions, and I have not established why the guard rejects 73% of rounds.
+This is a 2-fold reduction in regression frequency (guarded 8/20 seeds regressed, unguarded 16/20) on a cached COCO-proxy validation set with pseudo-labels and local DP enabled.
+**Definition:** regression = per-seed test macro-F1 delta < 0.
+It is not evidence about private gallery distributions, and I have not established why the guard rejects 73% of rounds.
 
 - **Paired difference (`guarded - unguarded`, `n=20`):** mean **+0.001055**, SD **0.001969**, descriptive 95% CI **[+0.000244, +0.001920]** (excludes zero); guarded was better on **15** seeds, tied on **0**, and worse on **5** seeds.
 - **Guard rejections:** Across `200` guarded rounds (`20` seeds x `10` rounds), the guard rejected **146** rounds and admitted **54** updates.
@@ -233,6 +182,65 @@ The full matrix took about 65 seconds on one BLAS thread; it is not a phone benc
 The reused cache has incomplete source-image/group/preprocessing provenance and
 prior model-selection use. Row splits do not establish subject independence.
 Stage 1 and Stage 2 use different models and evaluation splits; their scores are not directly comparable.
+
+## Controlled BOFL results - federated-learning benchmark
+
+**Historical seed-2026 reference:** [CSV](results/bofl_ablation_metrics.csv) / [full trace](results/bofl_trace.json).
+Rates are fractions. `max E_cross` is the maximum measured factor-aggregation gap
+for each arm's actual operator; noise ratio is a signal-relative diagnostic, not a differential-privacy budget (`epsilon`).
+
+<!-- BOFL_RESULTS_START -->
+
+| Arm | Test acc. | Macro F1 | max E_cross | Noise ratio | Attack TPR | Honest FPR | Val. loss |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| FedLoRA-Naive | 0.287009 | 0.25245 | 0.226436 | 4.21375 | 0 | 0 | 2.78663 |
+| FFA-LoRA Baseline | 0.281974 | 0.243964 | 4.71377e-17 | 2.70887 | 0 | 0 | 2.73301 |
+| BOFL-Buffered-Gated | 0.282981 | 0.242133 | 2.36215e-17 | 2.60562 | 0.769231 | 0.642857 | 2.73182 |
+
+<!-- BOFL_RESULTS_END -->
+
+- **The algebraic mismatch disappears in both frozen-A arms.** Their gaps are at floating-point precision; this is not a benefit unique to full BOFL.
+- **A filter that rejects too much.** In the seed-2026 single-seed reference, BOFL rejects **20/26 attacks (76.9% attack-rejection rate, TPR `0.769231`)** and **45/70 honest updates (64.3% false-rejection rate, FPR `0.642857`)**, with macro F1 **0.2421** versus **0.2525** for naive. Across the 20-seed study (`n=20`, [summary.csv](results/bofl_multiseed_v1/summary.csv)), BOFL's mean TPR is **0.6261** (descriptive 95% CI **0.5774-0.6800**) and mean FPR is **0.5448** (descriptive 95% CI **0.5073-0.5790**). The seed-2026 figures are a single-seed reference and are not representative of the 20-seed distribution.
+- **The cause remains open.** Losing useful honest updates is one possible explanation, not an established minority-class starvation effect. BOFL changes buffering, weighting, clipping adaptation and admission together, so this is not an isolated gate ablation.
+
+![Validation loss, test macro F1 and aggregation gap.](docs/assets/bofl_convergence_and_crossterm.svg)
+*One seed-2026 run, not a multi-seed average. Curves share a processed-arrival axis; baselines make 96 server updates, BOFL 24.*
+
+![Honest/attack admission counts, rejection rates and staleness weights.](docs/assets/bofl_gate_diagnostics.svg)
+*Read attack rejection alongside honest rejection: blocking attacks is not enough if useful updates are also lost.*
+
+### Twenty-seed follow-up
+
+All **20 predeclared seeds, 2027-2046, completed**, with no failed or excluded runs.
+The benchmark code and every setting except the experiment seed stayed unchanged.
+Each seed pairs all three arms on the same client partitions, schedule and batches.
+The split and warm-start remain fixed: this measures random-condition sensitivity,
+not generalization to new galleries.
+
+| Arm | Accuracy mean +/- SD | Macro F1 mean +/- SD | Macro F1 95% CI |
+|---|---:|---:|---:|
+| FedLoRA-Naive | 0.28223 +/- 0.00490 | 0.24352 +/- 0.00523 | [0.24133, 0.24579] |
+| FFA-LoRA Baseline | 0.28182 +/- 0.00373 | 0.24200 +/- 0.00386 | [0.24034, 0.24363] |
+| BOFL-Buffered-Gated | 0.28268 +/- 0.00179 | 0.24113 +/- 0.00186 | [0.24031, 0.24190] |
+
+BOFL's mean attack-labelled rejection is **62.61%** (descriptive 95% CI **57.74-68.00%**, `n=20`), alongside
+**54.48% honest rejection** (descriptive 95% CI **50.73-57.90%**, `n=20`). It accepts only **45.52%** of
+honest updates on average. The original rejection percentages are not stable point
+estimates, although high honest rejection persists across these runs. Two ALIE
+jobs per arm used the documented benign fallback; they remain in the original
+scoring denominator, as detailed in the protocol.
+
+#### Multi-seed findings (`n=20`)
+
+From [results/bofl_multiseed_v1/summary.csv](results/bofl_multiseed_v1/summary.csv) and [results/bofl_multiseed_v1/paired_comparisons.csv](results/bofl_multiseed_v1/paired_comparisons.csv) (`n=20` seeds):
+
+- **Absolute rejection balance:** BOFL rejects more honest updates in absolute terms (**39.4 of 72.35** submitted, `n=20`) than attacks (**14.85 of 23.65** submitted, `n=20`).
+- **Zero-admission flushes:** BOFL averages **2.7** zero-admission flushes per 24-flush run (`n=20`), meaning some aggregations admit no updates.
+- **Mechanisms that worked:** Mean staleness fell from **4.577** (naive/FFA) to **1.130** server updates (BOFL, `n=20`), and the rank-4 cross-term error is **1.07e-17** (BOFL) / **4.09e-17** (FFA) versus **0.2361** (naive, `n=20`).
+
+On the paired macro-F1 comparison (BOFL minus naive, `n=20`), the deficit appeared in **14 of 20** paired seeds with a mean of **-0.00239** and a descriptive 95% bootstrap interval (`[-0.004902, -0.0000216]`) whose upper bound is essentially zero, so it is a consistent negative direction rather than an established effect. Versus FFA, the paired macro-F1 mean is **-0.000871** (descriptive 95% CI **[-0.002445, 0.000647]**, straddling zero). These approximate, unadjusted percentile-bootstrap
+intervals resample whole seeds 50,000 times, not individual updates or clients.
+The near-zero bound and small fixed-cache study do not justify a causality or BOFL-superiority claim. Paired accuracy intervals include zero.
 
 ## Recorded checks and remaining gaps
 
