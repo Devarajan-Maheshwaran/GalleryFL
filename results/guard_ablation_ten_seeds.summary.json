@@ -1,0 +1,38 @@
+{
+  "protocol": {
+    "seeds": 10,
+    "rounds": 10,
+    "clients": 5,
+    "alpha": 0.25,
+    "local_epochs": 1,
+    "lr": 0.05,
+    "mu": 0.01,
+    "epsilon": 3.0,
+    "server_clip": 1.0,
+    "min_gain": 1e-06,
+    "dataset": "server/models/validation_features.npz",
+    "dataset_note": "COCO Maintrain 10K parent-proxy cache; row splits do not establish subject independence"
+  },
+  "guarded": {
+    "mean_delta": 0.00028483756978964214,
+    "median_delta": 0.00015630533998522989,
+    "worst_delta": -0.0006325465842531575,
+    "best_delta": 0.002009336406809281,
+    "positive_runs": 5,
+    "non_regressing_runs": 7
+  },
+  "unguarded": {
+    "mean_delta": -0.0004812707556965501,
+    "median_delta": -0.0005076438121866256,
+    "worst_delta": -0.003548529552516222,
+    "best_delta": 0.00328020721694372,
+    "positive_runs": 3,
+    "non_regressing_runs": 3,
+    "regressed_runs": 7
+  },
+  "paired_wilcoxon": {
+    "statistic": 17.0,
+    "p_value": 0.322265625,
+    "note": "paired over seeds; n is small, treat p as descriptive"
+  }
+}
