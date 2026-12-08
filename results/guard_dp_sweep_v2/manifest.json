@@ -1,0 +1,829 @@
+{
+  "schema_version": 1,
+  "purpose": "DP utility sweep of the commit-guard protocol on the COCO-proxy cached-feature split",
+  "status": "completed",
+  "started_utc": "2026-12-08T03:35:09.438953+00:00",
+  "ended_utc": "2026-12-08T03:36:57.266240+00:00",
+  "command": [
+    "C:\\Users\\user\\OneDrive\\Desktop\\Projects\\GalleryFL\\.venv\\Scripts\\python.exe",
+    "-m",
+    "scripts.verify_guard_multiseed",
+    "--out-dir",
+    "results/guard_dp_sweep_v2",
+    "--dp-sweep",
+    "--seeds",
+    "2027",
+    "2028",
+    "2029",
+    "2030",
+    "2031",
+    "2032",
+    "2033",
+    "2034",
+    "2035",
+    "2036",
+    "2037",
+    "2038",
+    "2039",
+    "2040",
+    "2041",
+    "2042",
+    "2043",
+    "2044",
+    "2045",
+    "2046"
+  ],
+  "git_commit": "f34bb4765eb42a15be0ab0bb20492a69b5892b24",
+  "working_tree_status_before_run": "M README.md\n?? results/frozen_checksums_after.txt\n?? results/frozen_checksums_before.txt\n?? results/guard_dp_sweep_v1/\n?? results/guard_multiseed_v1/\n?? scripts/verify_guard_multiseed.py",
+  "source_sha256": {
+    "scripts/verify_guard_ten_seeds.py": "7ccf0b141a663b68edf20f397be718808fe878a579632abcfae4992f327eee90",
+    "scripts/verify_guard_multiseed.py": "c2a2787125960eed02b52f78981591730235994f30ebc0cb4f418deef8a9aff8",
+    "server/fl_math.py": "f018bbd4f914ac1745a5ef0f6ba92a13a3878e41ca54f5ba0a33f0c2e1e452c5",
+    "server/model_eval.py": "f72d2581f89f86edb0c0b3f7da7768f30d109b3fa9f1ce11d2abda28fc88be2b",
+    "server/dependability.py": "aa4b7dbcb336149e563ec84cc4cf250b408d352119c72b974c6378cdc425b27a"
+  },
+  "cache_path": "server/models/validation_features.npz",
+  "cache_sha256": "f6395c6420dae2c22011d726c6b12641b545828b57590b402f34576f8f67fee1",
+  "seeds_planned": [
+    2027,
+    2028,
+    2029,
+    2030,
+    2031,
+    2032,
+    2033,
+    2034,
+    2035,
+    2036,
+    2037,
+    2038,
+    2039,
+    2040,
+    2041,
+    2042,
+    2043,
+    2044,
+    2045,
+    2046
+  ],
+  "seeds_completed": [
+    2027,
+    2028,
+    2029,
+    2030,
+    2031,
+    2032,
+    2033,
+    2034,
+    2035,
+    2036,
+    2037,
+    2038,
+    2039,
+    2040,
+    2041,
+    2042,
+    2043,
+    2044,
+    2045,
+    2046
+  ],
+  "seeds_failed": [],
+  "configuration_except_seed": {
+    "rounds": 10,
+    "clients": 5,
+    "alpha": 0.25,
+    "local_epochs": 1,
+    "lr": 0.05,
+    "mu": 0.01,
+    "epsilon": [
+      0.0,
+      1.0,
+      3.0,
+      8.0
+    ],
+    "delta": 1e-05,
+    "max_grad_norm": 1.0,
+    "server_clip": 1.0,
+    "min_gain": 1e-06,
+    "min_local_samples": 8,
+    "pseudo_labels": true,
+    "pseudo_threshold": 0.8,
+    "correction_fraction": 0.3,
+    "initial_head": "deployed",
+    "dp_sweep": true
+  },
+  "environment": {
+    "python": "3.13.7",
+    "platform": "Windows-11-10.0.26300-SP0",
+    "dependencies": {
+      "PyYAML": "6.0.4",
+      "Pygments": "2.21.0",
+      "annotated-types": "0.8.0",
+      "anyio": "4.16.0",
+      "certifi": "2026.11.20",
+      "click": "8.5.1",
+      "colorama": "0.4.6",
+      "contourpy": "1.4.0",
+      "cycler": "0.12.1",
+      "fastapi": "0.115.6",
+      "fonttools": "4.69.1",
+      "h11": "0.16.0",
+      "httpcore": "1.0.9",
+      "httptools": "0.9.0",
+      "httpx": "0.28.1",
+      "idna": "3.21",
+      "iniconfig": "2.3.1",
+      "kiwisolver": "1.5.1",
+      "matplotlib": "3.9.4",
+      "numpy": "2.5.5",
+      "packaging": "26.4",
+      "pillow": "11.0.0",
+      "pip": "26.3",
+      "pluggy": "1.7.0",
+      "pydantic": "2.10.4",
+      "pydantic_core": "2.27.2",
+      "pyparsing": "3.3.3",
+      "pytest": "8.3.4",
+      "pytest-asyncio": "0.25.0",
+      "python-dateutil": "4.0.0",
+      "python-dotenv": "1.2.4",
+      "starlette": "0.41.3",
+      "typing_extensions": "4.16.0",
+      "tzdata": "2026.6",
+      "uvicorn": "0.34.0",
+      "watchfiles": "1.3.0",
+      "websockets": "17.4"
+    },
+    "numpy_build": "Build Dependencies:\n  blas:\n    detection method: pkgconfig\n    found: true\n    include directory: C:/Users/runneradmin/AppData/Local/Temp/cibw-run-vlt599qd/cp313-win_amd64/build/venv/Lib/site-packages/scipy_openblas64/include\n    lib directory: C:/Users/runneradmin/AppData/Local/Temp/cibw-run-vlt599qd/cp313-win_amd64/build/venv/Lib/site-packages/scipy_openblas64/lib\n    name: scipy-openblas\n    openblas configuration: OpenBLAS 0.3.34.237.2  USE64BITINT DYNAMIC_ARCH NO_AFFINITY\n      SkylakeX MAX_THREADS=24\n    pc file directory: D:/a/numpy-release/numpy-release/.openblas\n    version: 0.3.34.237.2\n  lapack:\n    detection method: pkgconfig\n    found: true\n    include directory: C:/Users/runneradmin/AppData/Local/Temp/cibw-run-vlt599qd/cp313-win_amd64/build/venv/Lib/site-packages/scipy_openblas64/include\n    lib directory: C:/Users/runneradmin/AppData/Local/Temp/cibw-run-vlt599qd/cp313-win_amd64/build/venv/Lib/site-packages/scipy_openblas64/lib\n    name: scipy-openblas\n    openblas configuration: OpenBLAS 0.3.34.237.2  USE64BITINT DYNAMIC_ARCH NO_AFFINITY\n      SkylakeX MAX_THREADS=24\n    pc file directory: D:/a/numpy-release/numpy-release/.openblas\n    version: 0.3.34.237.2\nCompilers:\n  c:\n    commands: cl\n    linker: link\n    name: msvc\n    version: 19.44.35230\n  c++:\n    commands: cl\n    linker: link\n    name: msvc\n    version: 19.44.35230\n  cython:\n    commands: cython\n    linker: cython\n    name: cython\n    version: 3.3.1\nMachine Information:\n  build:\n    cpu: x86_64\n    endian: little\n    family: x86_64\n    system: windows\n  host:\n    cpu: x86_64\n    endian: little\n    family: x86_64\n    system: windows\nPython Information:\n  path: C:\\Users\\runneradmin\\AppData\\Local\\Temp\\build-env-od9ueyf4\\Scripts\\python.exe\n  version: '3.13'\nSIMD Extensions:\n  baseline:\n  - X86_V2\n  found:\n  - X86_V3\n\n",
+    "child_blas_threads": {
+      "OPENBLAS_NUM_THREADS": "1",
+      "OMP_NUM_THREADS": "1",
+      "MKL_NUM_THREADS": "1"
+    }
+  },
+  "statistics": {
+    "unit": "one complete seed, conditional on the fixed cache and stratified split",
+    "interval": "95% percentile bootstrap of seed means; matching seeds resampled jointly for paired differences (matching experiments/bofl_multiseed.py)",
+    "resamples": 50000,
+    "bootstrap_seed": 7112026,
+    "sample_std_ddof": 1,
+    "multiplicity_adjusted": false,
+    "p_values_or_significance_claims": false
+  },
+  "definitions": {
+    "delta": "final_test_macro_f1 - baseline_test_macro_f1 on the held-out 30% test slice",
+    "rounds_committed": "number of rounds (out of args.rounds) admitted by the arm",
+    "rounds_rejected": "args.rounds - rounds_committed",
+    "sigma_analytic_n300_steps1": "dp_sigma(epsilon, 1e-5, 1.0, 300, 1) from scripts.verify_guard_ten_seeds (analytic noise scale, not a measured noise-to-signal ratio)"
+  },
+  "limitations": [
+    "Environment divergence: executed on Python 3.13.7 / numpy 2.5.5 / Windows, whereas the committed BOFL reference artefacts were generated on Python 3.11.2 / numpy 1.26.4 / Linux.",
+    "COCO Maintrain 10K parent-proxy cache; row splits do not establish subject independence and do not measure gallery-domain accuracy.",
+    "Only 20 seeds (or 5 seeds in --dp-sweep) are planned; intervals are descriptive, unadjusted, and not population guarantees.",
+    "Local DP noise is applied per-example/per-step; sample counts are public."
+  ],
+  "runs": [
+    {
+      "seed": 2027,
+      "epsilon": 0.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:35:09.954679+00:00",
+      "ended_utc": "2026-12-08T03:35:11.477347+00:00",
+      "elapsed_seconds": 1.5226958999992348
+    },
+    {
+      "seed": 2028,
+      "epsilon": 0.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:35:11.477383+00:00",
+      "ended_utc": "2026-12-08T03:35:12.905434+00:00",
+      "elapsed_seconds": 1.4280653000023449
+    },
+    {
+      "seed": 2029,
+      "epsilon": 0.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:35:12.905464+00:00",
+      "ended_utc": "2026-12-08T03:35:14.325706+00:00",
+      "elapsed_seconds": 1.420254600001499
+    },
+    {
+      "seed": 2030,
+      "epsilon": 0.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:35:14.325730+00:00",
+      "ended_utc": "2026-12-08T03:35:15.658317+00:00",
+      "elapsed_seconds": 1.3326218000001973
+    },
+    {
+      "seed": 2031,
+      "epsilon": 0.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:35:15.658372+00:00",
+      "ended_utc": "2026-12-08T03:35:16.986409+00:00",
+      "elapsed_seconds": 1.328049200004898
+    },
+    {
+      "seed": 2032,
+      "epsilon": 0.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:35:16.986433+00:00",
+      "ended_utc": "2026-12-08T03:35:18.391964+00:00",
+      "elapsed_seconds": 1.4055446999991545
+    },
+    {
+      "seed": 2033,
+      "epsilon": 0.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:35:18.391989+00:00",
+      "ended_utc": "2026-12-08T03:35:19.804900+00:00",
+      "elapsed_seconds": 1.412926700002572
+    },
+    {
+      "seed": 2034,
+      "epsilon": 0.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:35:19.804929+00:00",
+      "ended_utc": "2026-12-08T03:35:21.032024+00:00",
+      "elapsed_seconds": 1.2271073000010801
+    },
+    {
+      "seed": 2035,
+      "epsilon": 0.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:35:21.032047+00:00",
+      "ended_utc": "2026-12-08T03:35:22.400757+00:00",
+      "elapsed_seconds": 1.3687273000032292
+    },
+    {
+      "seed": 2036,
+      "epsilon": 0.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:35:22.400786+00:00",
+      "ended_utc": "2026-12-08T03:35:23.823606+00:00",
+      "elapsed_seconds": 1.4228317999950377
+    },
+    {
+      "seed": 2037,
+      "epsilon": 0.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:35:23.823628+00:00",
+      "ended_utc": "2026-12-08T03:35:25.063277+00:00",
+      "elapsed_seconds": 1.2396787999969092
+    },
+    {
+      "seed": 2038,
+      "epsilon": 0.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:35:25.063334+00:00",
+      "ended_utc": "2026-12-08T03:35:26.244214+00:00",
+      "elapsed_seconds": 1.1809145000006538
+    },
+    {
+      "seed": 2039,
+      "epsilon": 0.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:35:26.244278+00:00",
+      "ended_utc": "2026-12-08T03:35:27.445221+00:00",
+      "elapsed_seconds": 1.2009799000006751
+    },
+    {
+      "seed": 2040,
+      "epsilon": 0.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:35:27.445284+00:00",
+      "ended_utc": "2026-12-08T03:35:28.711423+00:00",
+      "elapsed_seconds": 1.266179899997951
+    },
+    {
+      "seed": 2041,
+      "epsilon": 0.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:35:28.711481+00:00",
+      "ended_utc": "2026-12-08T03:35:29.939313+00:00",
+      "elapsed_seconds": 1.2278460000015912
+    },
+    {
+      "seed": 2042,
+      "epsilon": 0.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:35:29.939340+00:00",
+      "ended_utc": "2026-12-08T03:35:31.155006+00:00",
+      "elapsed_seconds": 1.215681299996504
+    },
+    {
+      "seed": 2043,
+      "epsilon": 0.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:35:31.155034+00:00",
+      "ended_utc": "2026-12-08T03:35:32.363720+00:00",
+      "elapsed_seconds": 1.2087014000062482
+    },
+    {
+      "seed": 2044,
+      "epsilon": 0.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:35:32.363746+00:00",
+      "ended_utc": "2026-12-08T03:35:33.705656+00:00",
+      "elapsed_seconds": 1.34192510000139
+    },
+    {
+      "seed": 2045,
+      "epsilon": 0.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:35:33.705683+00:00",
+      "ended_utc": "2026-12-08T03:35:34.995351+00:00",
+      "elapsed_seconds": 1.2896815999993123
+    },
+    {
+      "seed": 2046,
+      "epsilon": 0.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:35:34.995378+00:00",
+      "ended_utc": "2026-12-08T03:35:36.181291+00:00",
+      "elapsed_seconds": 1.1859254000009969
+    },
+    {
+      "seed": 2027,
+      "epsilon": 1.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:35:36.181324+00:00",
+      "ended_utc": "2026-12-08T03:35:37.636142+00:00",
+      "elapsed_seconds": 1.4548610000056215
+    },
+    {
+      "seed": 2028,
+      "epsilon": 1.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:35:37.636210+00:00",
+      "ended_utc": "2026-12-08T03:35:39.364262+00:00",
+      "elapsed_seconds": 1.7280724000011105
+    },
+    {
+      "seed": 2029,
+      "epsilon": 1.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:35:39.364299+00:00",
+      "ended_utc": "2026-12-08T03:35:40.754563+00:00",
+      "elapsed_seconds": 1.3902794999958132
+    },
+    {
+      "seed": 2030,
+      "epsilon": 1.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:35:40.754591+00:00",
+      "ended_utc": "2026-12-08T03:35:42.199506+00:00",
+      "elapsed_seconds": 1.4449313000004622
+    },
+    {
+      "seed": 2031,
+      "epsilon": 1.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:35:42.199536+00:00",
+      "ended_utc": "2026-12-08T03:35:43.666923+00:00",
+      "elapsed_seconds": 1.467402200003562
+    },
+    {
+      "seed": 2032,
+      "epsilon": 1.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:35:43.666952+00:00",
+      "ended_utc": "2026-12-08T03:35:45.236025+00:00",
+      "elapsed_seconds": 1.5690871000042534
+    },
+    {
+      "seed": 2033,
+      "epsilon": 1.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:35:45.236051+00:00",
+      "ended_utc": "2026-12-08T03:35:46.667581+00:00",
+      "elapsed_seconds": 1.431546600004367
+    },
+    {
+      "seed": 2034,
+      "epsilon": 1.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:35:46.667611+00:00",
+      "ended_utc": "2026-12-08T03:35:48.167972+00:00",
+      "elapsed_seconds": 1.5003768000024138
+    },
+    {
+      "seed": 2035,
+      "epsilon": 1.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:35:48.168002+00:00",
+      "ended_utc": "2026-12-08T03:35:49.529552+00:00",
+      "elapsed_seconds": 1.3615666999976384
+    },
+    {
+      "seed": 2036,
+      "epsilon": 1.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:35:49.529582+00:00",
+      "ended_utc": "2026-12-08T03:35:50.908311+00:00",
+      "elapsed_seconds": 1.3787412000019685
+    },
+    {
+      "seed": 2037,
+      "epsilon": 1.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:35:50.908335+00:00",
+      "ended_utc": "2026-12-08T03:35:52.215008+00:00",
+      "elapsed_seconds": 1.306687200005399
+    },
+    {
+      "seed": 2038,
+      "epsilon": 1.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:35:52.215034+00:00",
+      "ended_utc": "2026-12-08T03:35:53.657667+00:00",
+      "elapsed_seconds": 1.4426491999984137
+    },
+    {
+      "seed": 2039,
+      "epsilon": 1.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:35:53.657697+00:00",
+      "ended_utc": "2026-12-08T03:35:54.971078+00:00",
+      "elapsed_seconds": 1.313393399999768
+    },
+    {
+      "seed": 2040,
+      "epsilon": 1.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:35:54.971101+00:00",
+      "ended_utc": "2026-12-08T03:35:56.249487+00:00",
+      "elapsed_seconds": 1.2784245999937411
+    },
+    {
+      "seed": 2041,
+      "epsilon": 1.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:35:56.249545+00:00",
+      "ended_utc": "2026-12-08T03:35:57.439795+00:00",
+      "elapsed_seconds": 1.1902791000029538
+    },
+    {
+      "seed": 2042,
+      "epsilon": 1.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:35:57.439857+00:00",
+      "ended_utc": "2026-12-08T03:35:58.740268+00:00",
+      "elapsed_seconds": 1.3004495999994106
+    },
+    {
+      "seed": 2043,
+      "epsilon": 1.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:35:58.740333+00:00",
+      "ended_utc": "2026-12-08T03:35:59.933335+00:00",
+      "elapsed_seconds": 1.1930146999948192
+    },
+    {
+      "seed": 2044,
+      "epsilon": 1.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:35:59.933358+00:00",
+      "ended_utc": "2026-12-08T03:36:01.131017+00:00",
+      "elapsed_seconds": 1.1976762999984203
+    },
+    {
+      "seed": 2045,
+      "epsilon": 1.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:36:01.131047+00:00",
+      "ended_utc": "2026-12-08T03:36:02.316186+00:00",
+      "elapsed_seconds": 1.1851545000026817
+    },
+    {
+      "seed": 2046,
+      "epsilon": 1.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:36:02.316214+00:00",
+      "ended_utc": "2026-12-08T03:36:03.539697+00:00",
+      "elapsed_seconds": 1.2234975999963353
+    },
+    {
+      "seed": 2027,
+      "epsilon": 3.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:36:03.539727+00:00",
+      "ended_utc": "2026-12-08T03:36:04.864401+00:00",
+      "elapsed_seconds": 1.3246885999978986
+    },
+    {
+      "seed": 2028,
+      "epsilon": 3.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:36:04.864430+00:00",
+      "ended_utc": "2026-12-08T03:36:06.143123+00:00",
+      "elapsed_seconds": 1.2787078999972437
+    },
+    {
+      "seed": 2029,
+      "epsilon": 3.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:36:06.143149+00:00",
+      "ended_utc": "2026-12-08T03:36:07.490203+00:00",
+      "elapsed_seconds": 1.3470672000039485
+    },
+    {
+      "seed": 2030,
+      "epsilon": 3.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:36:07.490230+00:00",
+      "ended_utc": "2026-12-08T03:36:08.798836+00:00",
+      "elapsed_seconds": 1.3086208000022452
+    },
+    {
+      "seed": 2031,
+      "epsilon": 3.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:36:08.798862+00:00",
+      "ended_utc": "2026-12-08T03:36:10.025862+00:00",
+      "elapsed_seconds": 1.227048200002173
+    },
+    {
+      "seed": 2032,
+      "epsilon": 3.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:36:10.025941+00:00",
+      "ended_utc": "2026-12-08T03:36:11.293631+00:00",
+      "elapsed_seconds": 1.2677391999968677
+    },
+    {
+      "seed": 2033,
+      "epsilon": 3.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:36:11.293715+00:00",
+      "ended_utc": "2026-12-08T03:36:12.557226+00:00",
+      "elapsed_seconds": 1.2635253999978886
+    },
+    {
+      "seed": 2034,
+      "epsilon": 3.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:36:12.557249+00:00",
+      "ended_utc": "2026-12-08T03:36:13.976942+00:00",
+      "elapsed_seconds": 1.4197162999989814
+    },
+    {
+      "seed": 2035,
+      "epsilon": 3.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:36:13.976985+00:00",
+      "ended_utc": "2026-12-08T03:36:15.225622+00:00",
+      "elapsed_seconds": 1.2486797999954433
+    },
+    {
+      "seed": 2036,
+      "epsilon": 3.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:36:15.225691+00:00",
+      "ended_utc": "2026-12-08T03:36:16.487351+00:00",
+      "elapsed_seconds": 1.2616762000034214
+    },
+    {
+      "seed": 2037,
+      "epsilon": 3.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:36:16.487379+00:00",
+      "ended_utc": "2026-12-08T03:36:17.690705+00:00",
+      "elapsed_seconds": 1.2033670000018901
+    },
+    {
+      "seed": 2038,
+      "epsilon": 3.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:36:17.690767+00:00",
+      "ended_utc": "2026-12-08T03:36:18.979523+00:00",
+      "elapsed_seconds": 1.288768300000811
+    },
+    {
+      "seed": 2039,
+      "epsilon": 3.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:36:18.979546+00:00",
+      "ended_utc": "2026-12-08T03:36:20.192111+00:00",
+      "elapsed_seconds": 1.2125798999986728
+    },
+    {
+      "seed": 2040,
+      "epsilon": 3.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:36:20.192141+00:00",
+      "ended_utc": "2026-12-08T03:36:21.421343+00:00",
+      "elapsed_seconds": 1.2292148999986239
+    },
+    {
+      "seed": 2041,
+      "epsilon": 3.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:36:21.421367+00:00",
+      "ended_utc": "2026-12-08T03:36:22.902382+00:00",
+      "elapsed_seconds": 1.4810400999995181
+    },
+    {
+      "seed": 2042,
+      "epsilon": 3.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:36:22.902431+00:00",
+      "ended_utc": "2026-12-08T03:36:24.963126+00:00",
+      "elapsed_seconds": 2.0607194999975036
+    },
+    {
+      "seed": 2043,
+      "epsilon": 3.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:36:24.963172+00:00",
+      "ended_utc": "2026-12-08T03:36:26.744427+00:00",
+      "elapsed_seconds": 1.7812709999998333
+    },
+    {
+      "seed": 2044,
+      "epsilon": 3.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:36:26.744456+00:00",
+      "ended_utc": "2026-12-08T03:36:28.303682+00:00",
+      "elapsed_seconds": 1.5592413999984274
+    },
+    {
+      "seed": 2045,
+      "epsilon": 3.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:36:28.303710+00:00",
+      "ended_utc": "2026-12-08T03:36:29.612165+00:00",
+      "elapsed_seconds": 1.3084921999979997
+    },
+    {
+      "seed": 2046,
+      "epsilon": 3.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:36:29.612215+00:00",
+      "ended_utc": "2026-12-08T03:36:31.128108+00:00",
+      "elapsed_seconds": 1.5159188999969047
+    },
+    {
+      "seed": 2027,
+      "epsilon": 8.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:36:31.128158+00:00",
+      "ended_utc": "2026-12-08T03:36:32.824959+00:00",
+      "elapsed_seconds": 1.6968253000013647
+    },
+    {
+      "seed": 2028,
+      "epsilon": 8.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:36:32.825009+00:00",
+      "ended_utc": "2026-12-08T03:36:34.240211+00:00",
+      "elapsed_seconds": 1.41521769999963
+    },
+    {
+      "seed": 2029,
+      "epsilon": 8.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:36:34.240240+00:00",
+      "ended_utc": "2026-12-08T03:36:35.663013+00:00",
+      "elapsed_seconds": 1.4227883999992628
+    },
+    {
+      "seed": 2030,
+      "epsilon": 8.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:36:35.663042+00:00",
+      "ended_utc": "2026-12-08T03:36:37.039030+00:00",
+      "elapsed_seconds": 1.3760029000040959
+    },
+    {
+      "seed": 2031,
+      "epsilon": 8.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:36:37.039058+00:00",
+      "ended_utc": "2026-12-08T03:36:38.388730+00:00",
+      "elapsed_seconds": 1.349686900000961
+    },
+    {
+      "seed": 2032,
+      "epsilon": 8.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:36:38.388760+00:00",
+      "ended_utc": "2026-12-08T03:36:39.680835+00:00",
+      "elapsed_seconds": 1.2921105999994325
+    },
+    {
+      "seed": 2033,
+      "epsilon": 8.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:36:39.680899+00:00",
+      "ended_utc": "2026-12-08T03:36:40.881605+00:00",
+      "elapsed_seconds": 1.2007222000029287
+    },
+    {
+      "seed": 2034,
+      "epsilon": 8.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:36:40.881633+00:00",
+      "ended_utc": "2026-12-08T03:36:42.146101+00:00",
+      "elapsed_seconds": 1.2644845000031637
+    },
+    {
+      "seed": 2035,
+      "epsilon": 8.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:36:42.146133+00:00",
+      "ended_utc": "2026-12-08T03:36:43.461382+00:00",
+      "elapsed_seconds": 1.3152668999973685
+    },
+    {
+      "seed": 2036,
+      "epsilon": 8.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:36:43.461413+00:00",
+      "ended_utc": "2026-12-08T03:36:44.757686+00:00",
+      "elapsed_seconds": 1.296299599998747
+    },
+    {
+      "seed": 2037,
+      "epsilon": 8.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:36:44.757747+00:00",
+      "ended_utc": "2026-12-08T03:36:45.932882+00:00",
+      "elapsed_seconds": 1.1751506000000518
+    },
+    {
+      "seed": 2038,
+      "epsilon": 8.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:36:45.932912+00:00",
+      "ended_utc": "2026-12-08T03:36:47.260555+00:00",
+      "elapsed_seconds": 1.3276702000002842
+    },
+    {
+      "seed": 2039,
+      "epsilon": 8.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:36:47.260609+00:00",
+      "ended_utc": "2026-12-08T03:36:48.536359+00:00",
+      "elapsed_seconds": 1.2757660999996006
+    },
+    {
+      "seed": 2040,
+      "epsilon": 8.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:36:48.536386+00:00",
+      "ended_utc": "2026-12-08T03:36:49.718855+00:00",
+      "elapsed_seconds": 1.1824830999976257
+    },
+    {
+      "seed": 2041,
+      "epsilon": 8.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:36:49.718882+00:00",
+      "ended_utc": "2026-12-08T03:36:50.901501+00:00",
+      "elapsed_seconds": 1.182657500001369
+    },
+    {
+      "seed": 2042,
+      "epsilon": 8.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:36:50.901568+00:00",
+      "ended_utc": "2026-12-08T03:36:52.084795+00:00",
+      "elapsed_seconds": 1.1832409999988158
+    },
+    {
+      "seed": 2043,
+      "epsilon": 8.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:36:52.084819+00:00",
+      "ended_utc": "2026-12-08T03:36:53.396673+00:00",
+      "elapsed_seconds": 1.3118676999947638
+    },
+    {
+      "seed": 2044,
+      "epsilon": 8.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:36:53.396703+00:00",
+      "ended_utc": "2026-12-08T03:36:54.612983+00:00",
+      "elapsed_seconds": 1.2162953000006382
+    },
+    {
+      "seed": 2045,
+      "epsilon": 8.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:36:54.613011+00:00",
+      "ended_utc": "2026-12-08T03:36:55.786801+00:00",
+      "elapsed_seconds": 1.1738284999955795
+    },
+    {
+      "seed": 2046,
+      "epsilon": 8.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:36:55.786864+00:00",
+      "ended_utc": "2026-12-08T03:36:56.956700+00:00",
+      "elapsed_seconds": 1.1698498999976437
+    }
+  ],
+  "elapsed_seconds": 107.31160960000125
+}

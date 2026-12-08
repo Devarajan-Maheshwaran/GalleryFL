@@ -1,0 +1,8 @@
+left,right,metric,n_seeds,mean,std,ci95_low,ci95_high,min,max,positive_differences,zero_differences,negative_differences
+guarded,unguarded,clients_used,20,0.0,0.0,0.0,0.0,0.0,0.0,0,20,0
+guarded,unguarded,baseline_test_macro_f1,20,0.0,0.0,0.0,0.0,0.0,0.0,0,20,0
+guarded,unguarded,test_macro_f1,20,0.001054638803798183,0.0019685355630532308,0.00024394766802516193,0.0019199803490966613,-0.002816513409902577,0.006048404081480552,15,0,5
+guarded,unguarded,delta,20,0.001054638803798183,0.0019685355630532308,0.00024394766802516193,0.0019199803490966613,-0.002816513409902577,0.006048404081480552,15,0,5
+guarded,unguarded,rounds_committed,20,-7.3,1.625455401774498,-7.95,-6.55,-9.0,-3.0,0,0,20
+guarded,unguarded,rounds_rejected,20,7.3,1.625455401774498,6.55,7.95,3.0,9.0,20,0,0
+guarded,unguarded,regressed,20,-0.4,0.6805570473787205,-0.7,-0.1,-1.0,1.0,2,8,10

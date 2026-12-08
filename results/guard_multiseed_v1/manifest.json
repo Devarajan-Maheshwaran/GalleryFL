@@ -1,0 +1,325 @@
+{
+  "schema_version": 1,
+  "purpose": "Multi-seed commit-guard ablation in the paired BOFL methodology on the COCO-proxy cached-feature split",
+  "status": "completed",
+  "started_utc": "2026-12-08T03:09:00.268377+00:00",
+  "ended_utc": "2026-12-08T03:09:29.620443+00:00",
+  "command": [
+    "C:\\Users\\user\\OneDrive\\Desktop\\Projects\\GalleryFL\\.venv\\Scripts\\python.exe",
+    "-m",
+    "scripts.verify_guard_multiseed",
+    "--out-dir",
+    "results/guard_multiseed_v1",
+    "--pseudo-labels",
+    "--epsilon",
+    "3.0"
+  ],
+  "git_commit": "f34bb4765eb42a15be0ab0bb20492a69b5892b24",
+  "working_tree_status_before_run": "?? results/frozen_checksums_before.txt\n?? scripts/verify_guard_multiseed.py",
+  "source_sha256": {
+    "scripts/verify_guard_ten_seeds.py": "7ccf0b141a663b68edf20f397be718808fe878a579632abcfae4992f327eee90",
+    "scripts/verify_guard_multiseed.py": "c2a2787125960eed02b52f78981591730235994f30ebc0cb4f418deef8a9aff8",
+    "server/fl_math.py": "f018bbd4f914ac1745a5ef0f6ba92a13a3878e41ca54f5ba0a33f0c2e1e452c5",
+    "server/model_eval.py": "f72d2581f89f86edb0c0b3f7da7768f30d109b3fa9f1ce11d2abda28fc88be2b",
+    "server/dependability.py": "aa4b7dbcb336149e563ec84cc4cf250b408d352119c72b974c6378cdc425b27a"
+  },
+  "cache_path": "server/models/validation_features.npz",
+  "cache_sha256": "f6395c6420dae2c22011d726c6b12641b545828b57590b402f34576f8f67fee1",
+  "seeds_planned": [
+    2027,
+    2028,
+    2029,
+    2030,
+    2031,
+    2032,
+    2033,
+    2034,
+    2035,
+    2036,
+    2037,
+    2038,
+    2039,
+    2040,
+    2041,
+    2042,
+    2043,
+    2044,
+    2045,
+    2046
+  ],
+  "seeds_completed": [
+    2027,
+    2028,
+    2029,
+    2030,
+    2031,
+    2032,
+    2033,
+    2034,
+    2035,
+    2036,
+    2037,
+    2038,
+    2039,
+    2040,
+    2041,
+    2042,
+    2043,
+    2044,
+    2045,
+    2046
+  ],
+  "seeds_failed": [],
+  "configuration_except_seed": {
+    "rounds": 10,
+    "clients": 5,
+    "alpha": 0.25,
+    "local_epochs": 1,
+    "lr": 0.05,
+    "mu": 0.01,
+    "epsilon": 3.0,
+    "delta": 1e-05,
+    "max_grad_norm": 1.0,
+    "server_clip": 1.0,
+    "min_gain": 1e-06,
+    "min_local_samples": 8,
+    "pseudo_labels": true,
+    "pseudo_threshold": 0.8,
+    "correction_fraction": 0.3,
+    "initial_head": "deployed",
+    "dp_sweep": false
+  },
+  "environment": {
+    "python": "3.13.7",
+    "platform": "Windows-11-10.0.26300-SP0",
+    "dependencies": {
+      "PyYAML": "6.0.4",
+      "Pygments": "2.21.0",
+      "annotated-types": "0.8.0",
+      "anyio": "4.16.0",
+      "certifi": "2026.11.20",
+      "click": "8.5.1",
+      "colorama": "0.4.6",
+      "contourpy": "1.4.0",
+      "cycler": "0.12.1",
+      "fastapi": "0.115.6",
+      "fonttools": "4.69.1",
+      "h11": "0.16.0",
+      "httpcore": "1.0.9",
+      "httptools": "0.9.0",
+      "httpx": "0.28.1",
+      "idna": "3.21",
+      "iniconfig": "2.3.1",
+      "kiwisolver": "1.5.1",
+      "matplotlib": "3.9.4",
+      "numpy": "2.5.5",
+      "packaging": "26.4",
+      "pillow": "11.0.0",
+      "pip": "26.3",
+      "pluggy": "1.7.0",
+      "pydantic": "2.10.4",
+      "pydantic_core": "2.27.2",
+      "pyparsing": "3.3.3",
+      "pytest": "8.3.4",
+      "pytest-asyncio": "0.25.0",
+      "python-dateutil": "4.0.0",
+      "python-dotenv": "1.2.4",
+      "starlette": "0.41.3",
+      "typing_extensions": "4.16.0",
+      "tzdata": "2026.6",
+      "uvicorn": "0.34.0",
+      "watchfiles": "1.3.0",
+      "websockets": "17.4"
+    },
+    "numpy_build": "Build Dependencies:\n  blas:\n    detection method: pkgconfig\n    found: true\n    include directory: C:/Users/runneradmin/AppData/Local/Temp/cibw-run-vlt599qd/cp313-win_amd64/build/venv/Lib/site-packages/scipy_openblas64/include\n    lib directory: C:/Users/runneradmin/AppData/Local/Temp/cibw-run-vlt599qd/cp313-win_amd64/build/venv/Lib/site-packages/scipy_openblas64/lib\n    name: scipy-openblas\n    openblas configuration: OpenBLAS 0.3.34.237.2  USE64BITINT DYNAMIC_ARCH NO_AFFINITY\n      SkylakeX MAX_THREADS=24\n    pc file directory: D:/a/numpy-release/numpy-release/.openblas\n    version: 0.3.34.237.2\n  lapack:\n    detection method: pkgconfig\n    found: true\n    include directory: C:/Users/runneradmin/AppData/Local/Temp/cibw-run-vlt599qd/cp313-win_amd64/build/venv/Lib/site-packages/scipy_openblas64/include\n    lib directory: C:/Users/runneradmin/AppData/Local/Temp/cibw-run-vlt599qd/cp313-win_amd64/build/venv/Lib/site-packages/scipy_openblas64/lib\n    name: scipy-openblas\n    openblas configuration: OpenBLAS 0.3.34.237.2  USE64BITINT DYNAMIC_ARCH NO_AFFINITY\n      SkylakeX MAX_THREADS=24\n    pc file directory: D:/a/numpy-release/numpy-release/.openblas\n    version: 0.3.34.237.2\nCompilers:\n  c:\n    commands: cl\n    linker: link\n    name: msvc\n    version: 19.44.35230\n  c++:\n    commands: cl\n    linker: link\n    name: msvc\n    version: 19.44.35230\n  cython:\n    commands: cython\n    linker: cython\n    name: cython\n    version: 3.3.1\nMachine Information:\n  build:\n    cpu: x86_64\n    endian: little\n    family: x86_64\n    system: windows\n  host:\n    cpu: x86_64\n    endian: little\n    family: x86_64\n    system: windows\nPython Information:\n  path: C:\\Users\\runneradmin\\AppData\\Local\\Temp\\build-env-od9ueyf4\\Scripts\\python.exe\n  version: '3.13'\nSIMD Extensions:\n  baseline:\n  - X86_V2\n  found:\n  - X86_V3\n\n",
+    "child_blas_threads": {
+      "OPENBLAS_NUM_THREADS": "1",
+      "OMP_NUM_THREADS": "1",
+      "MKL_NUM_THREADS": "1"
+    }
+  },
+  "statistics": {
+    "unit": "one complete seed, conditional on the fixed cache and stratified split",
+    "interval": "95% percentile bootstrap of seed means; matching seeds resampled jointly for paired differences (matching experiments/bofl_multiseed.py)",
+    "resamples": 50000,
+    "bootstrap_seed": 7112026,
+    "sample_std_ddof": 1,
+    "multiplicity_adjusted": false,
+    "p_values_or_significance_claims": false
+  },
+  "definitions": {
+    "delta": "final_test_macro_f1 - baseline_test_macro_f1 on the held-out 30% test slice",
+    "rounds_committed": "number of rounds (out of args.rounds) admitted by the arm",
+    "rounds_rejected": "args.rounds - rounds_committed",
+    "sigma_analytic_n300_steps1": "dp_sigma(epsilon, 1e-5, 1.0, 300, 1) from scripts.verify_guard_ten_seeds (analytic noise scale, not a measured noise-to-signal ratio)"
+  },
+  "limitations": [
+    "Environment divergence: executed on Python 3.13.7 / numpy 2.5.5 / Windows, whereas the committed BOFL reference artefacts were generated on Python 3.11.2 / numpy 1.26.4 / Linux.",
+    "COCO Maintrain 10K parent-proxy cache; row splits do not establish subject independence and do not measure gallery-domain accuracy.",
+    "Only 20 seeds (or 5 seeds in --dp-sweep) are planned; intervals are descriptive, unadjusted, and not population guarantees.",
+    "Local DP noise is applied per-example/per-step; sample counts are public."
+  ],
+  "runs": [
+    {
+      "seed": 2027,
+      "epsilon": 3.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:09:00.824440+00:00",
+      "ended_utc": "2026-12-08T03:09:02.407270+00:00",
+      "elapsed_seconds": 1.5828481000025931
+    },
+    {
+      "seed": 2028,
+      "epsilon": 3.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:09:02.407300+00:00",
+      "ended_utc": "2026-12-08T03:09:03.818140+00:00",
+      "elapsed_seconds": 1.4108529000004637
+    },
+    {
+      "seed": 2029,
+      "epsilon": 3.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:09:03.818166+00:00",
+      "ended_utc": "2026-12-08T03:09:05.252458+00:00",
+      "elapsed_seconds": 1.4343063000014808
+    },
+    {
+      "seed": 2030,
+      "epsilon": 3.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:09:05.252484+00:00",
+      "ended_utc": "2026-12-08T03:09:06.673221+00:00",
+      "elapsed_seconds": 1.420755700000882
+    },
+    {
+      "seed": 2031,
+      "epsilon": 3.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:09:06.673257+00:00",
+      "ended_utc": "2026-12-08T03:09:08.038277+00:00",
+      "elapsed_seconds": 1.365032699999574
+    },
+    {
+      "seed": 2032,
+      "epsilon": 3.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:09:08.038300+00:00",
+      "ended_utc": "2026-12-08T03:09:09.489953+00:00",
+      "elapsed_seconds": 1.4516698000006727
+    },
+    {
+      "seed": 2033,
+      "epsilon": 3.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:09:09.489983+00:00",
+      "ended_utc": "2026-12-08T03:09:11.026351+00:00",
+      "elapsed_seconds": 1.5363827999972273
+    },
+    {
+      "seed": 2034,
+      "epsilon": 3.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:09:11.026376+00:00",
+      "ended_utc": "2026-12-08T03:09:12.498425+00:00",
+      "elapsed_seconds": 1.472063099998195
+    },
+    {
+      "seed": 2035,
+      "epsilon": 3.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:09:12.498451+00:00",
+      "ended_utc": "2026-12-08T03:09:14.141922+00:00",
+      "elapsed_seconds": 1.6434840000001714
+    },
+    {
+      "seed": 2036,
+      "epsilon": 3.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:09:14.141946+00:00",
+      "ended_utc": "2026-12-08T03:09:15.748539+00:00",
+      "elapsed_seconds": 1.6066095999995014
+    },
+    {
+      "seed": 2037,
+      "epsilon": 3.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:09:15.748570+00:00",
+      "ended_utc": "2026-12-08T03:09:17.183765+00:00",
+      "elapsed_seconds": 1.435210300001927
+    },
+    {
+      "seed": 2038,
+      "epsilon": 3.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:09:17.183793+00:00",
+      "ended_utc": "2026-12-08T03:09:18.549509+00:00",
+      "elapsed_seconds": 1.3657333000010112
+    },
+    {
+      "seed": 2039,
+      "epsilon": 3.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:09:18.549539+00:00",
+      "ended_utc": "2026-12-08T03:09:19.838377+00:00",
+      "elapsed_seconds": 1.2888545000023441
+    },
+    {
+      "seed": 2040,
+      "epsilon": 3.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:09:19.838405+00:00",
+      "ended_utc": "2026-12-08T03:09:21.193848+00:00",
+      "elapsed_seconds": 1.3554590999992797
+    },
+    {
+      "seed": 2041,
+      "epsilon": 3.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:09:21.193877+00:00",
+      "ended_utc": "2026-12-08T03:09:22.576467+00:00",
+      "elapsed_seconds": 1.3826152000001457
+    },
+    {
+      "seed": 2042,
+      "epsilon": 3.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:09:22.576508+00:00",
+      "ended_utc": "2026-12-08T03:09:24.020762+00:00",
+      "elapsed_seconds": 1.4442727999994531
+    },
+    {
+      "seed": 2043,
+      "epsilon": 3.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:09:24.020795+00:00",
+      "ended_utc": "2026-12-08T03:09:25.532162+00:00",
+      "elapsed_seconds": 1.5113831999988179
+    },
+    {
+      "seed": 2044,
+      "epsilon": 3.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:09:25.532191+00:00",
+      "ended_utc": "2026-12-08T03:09:26.992565+00:00",
+      "elapsed_seconds": 1.4603908999997657
+    },
+    {
+      "seed": 2045,
+      "epsilon": 3.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:09:26.992595+00:00",
+      "ended_utc": "2026-12-08T03:09:28.302539+00:00",
+      "elapsed_seconds": 1.3099594000013894
+    },
+    {
+      "seed": 2046,
+      "epsilon": 3.0,
+      "status": "completed",
+      "started_utc": "2026-12-08T03:09:28.302566+00:00",
+      "ended_utc": "2026-12-08T03:09:29.525509+00:00",
+      "elapsed_seconds": 1.2229977999995754
+    }
+  ],
+  "elapsed_seconds": 28.796030800000153
+}
