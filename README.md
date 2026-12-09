@@ -1,7 +1,5 @@
 # GalleryFL
 
-[![Stage 1: Android prototype](https://img.shields.io/badge/Stage_1-Android_prototype-526d82?style=flat-square)](#the-android-prototype)
-[![Stage 2: cached-feature study](https://img.shields.io/badge/Stage_2-cached--feature_study-287c70?style=flat-square)](#the-separate-research-experiments)
 [![License: MIT](https://img.shields.io/badge/Code_license-MIT-64748b?style=flat-square)](LICENSE)
 
 **Can a photo organizer learn from corrections without uploading the photos?**
