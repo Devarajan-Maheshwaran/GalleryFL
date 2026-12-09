@@ -1,4 +1,7 @@
-# GalleryFL project specification
+# GalleryFL — Engineering Specification and Verification Record
+
+> **Reader's guide:** this is the detailed engineering and verification reference, not the quick project introduction. Start with the [root README](../README.md) for what GalleryFL is and the distinction between the Android prototype and separate research experiments. Read the [research brief](RESEARCH_BRIEF.md) for a plain-language summary of the questions, measured observations and limitations. This specification then provides the implementation contract, security and privacy boundaries, verification history, acceptance gaps and detailed Stage 2 benchmark protocol.
+
 
 Version 4.2 | Scope: Stage 1 mobile prototype and separate Stage 2 cached-feature verification | Evidence timestamps are recorded per artifact
 
