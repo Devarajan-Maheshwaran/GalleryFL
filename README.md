@@ -39,7 +39,7 @@ The research asks two practical questions: can a coordinator avoid committing mo
 
 ### Guarding the app's shared model
 
-A 20-seed cached-feature experiment compared the server's candidate-update guard with an unguarded version. The guarded runs had fewer seeds with a negative test macro-F1 change (**8 of 20**, compared with **16 of 20** unguarded). However, the guard still had regressions, and the confidence interval for the guarded arm's own mean change includes zero. This is evidence about one controlled cached-feature setup—not proof that the guard will protect personal photo collections or every update.
+A repeated cached-feature experiment compared the server's candidate-update guard with an unguarded version. The guarded setup had fewer runs with a negative test-score change, but it still regressed in some runs and the uncertainty around its average change includes zero. This is evidence about one controlled cached-feature setup—not proof that the guard will protect personal photo collections or every update.
 
 ### Testing buffered updates separately
 
