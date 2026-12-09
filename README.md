@@ -8,28 +8,22 @@ GalleryFL is an Android gallery prototype that suggests broad photo categories o
 
 Photo processing stays on the device. When synchronization is enabled, the app sends model updates and related metadata to a local coordinator—not the image files. This is a privacy-minded design, not a guarantee that model updates reveal no information. The project does not implement secure aggregation or demonstrate end-to-end privacy.
 
-The work grew into two related but separate tracks:
+The work grew into two related but separate parts:
 
-- **Stage 1 — the app:** an Android gallery and Python coordinator for local classification, corrections, optional synchronization and guarded model updates.
-- **Stage 2 — the research experiments:** controlled Python studies of how a coordinator handles noisy, delayed and manipulated model updates. These studies use cached image features; they do not run inside the Android app or on live phones.
+- **The app:** an Android gallery and Python coordinator for local classification, corrections, optional synchronization and guarded model updates.
+- **The research experiments:** controlled Python studies of how a coordinator handles noisy, delayed and manipulated model updates. These studies use cached image features; they do not run inside the Android app or on live phones.
 
 For a short account of the research question and what the experiments found, read the [research brief](docs/RESEARCH_BRIEF.md). The detailed [research and implementation record](RESEARCH_RECORD.md) retains the full tables, figures, protocols and reproduction steps.
 
 ## The Android prototype
 
-The app is intended to make model suggestions useful without taking control away from the person using the gallery.
-
-1. It reads the photos that Android permissions allow it to access.
-2. A model running on the phone suggests broad categories.
-3. The person confirms, changes or rejects each suggestion.
-4. Eligible corrections and selected confident predictions can be used for local training.
-5. The app can optionally synchronize model updates with a coordinator.
+The app is intended to make model suggestions useful without taking control away from the person using the gallery. It reads the photos that Android permissions allow, suggests broad categories on the phone, and lets the person confirm, correct or reject each suggestion. Eligible corrections and selected confident predictions can be used for local training; model updates can optionally be synchronized with the coordinator.
 
 **A correction wins over a prediction.** Only an explicitly confirmed category can trigger a physical category copy. The original photo is not rewritten. These are implemented behaviors, but the current source has not completed full Android build and device acceptance.
 
 ![GalleryFL app and coordinator architecture](docs/assets/architecture.svg)
 
-*The Android app and coordinator form Stage 1. The separate low-rank benchmark described below is not connected to this app trainer.*
+*The Android app and coordinator are one part of the project. The separate low-rank benchmark described below is not connected to this app trainer.*
 
 ## The separate research experiments
 
